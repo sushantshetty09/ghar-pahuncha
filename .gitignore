@@ -29,3 +29,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.tsbuildinfo
+
+# Demo seed (holds member tokens)
+backend/.demo-party.json

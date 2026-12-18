@@ -1,28 +1,143 @@
 # Lit Home
 
-Friends leaving a winter night party tap **Leaving**, and Lit Home works out a fog-adjusted ETA for each of them. If someone hasn't tapped **Reached** in time, it escalates gently: first a ping to them, then an alert to the group. The hard part is telling a real delay apart from a dead phone or a chai stop, without spamming false alarms.
+**No friend lost in the fog.**
 
-## Tech stack
+Friends leaving a winter night party tap **Leaving** and get a fog-adjusted ETA. If someone doesn't make it
+home in time, Lit Home checks in with them gently, and only tells the group if they don't answer.
 
-- **Strands Agents**: escalation reasoning agent
-- **AWS Lambda**: Python 3.12 handlers
-- **Amazon API Gateway**: HTTP API
-- **Amazon DynamoDB**: trips and groups
-- **Amazon EventBridge**: scheduled ETA checks
-- **Amazon SNS**: pings and group alerts
-- **AWS Amplify**: frontend hosting (React + Vite + TypeScript + Tailwind CSS)
+![Lit Home: four friends heading home through dense fog](docs/screenshots/board-alert-1440.png)
 
-## Repository layout
+## The problem
+
+Every friend group has the same ritual: "reached ghar?" "reached 👍". It works only if the person who left
+remembers to text, and someone else stays awake to notice when they don't. On a foggy December night in
+North India or a New Year's Eve in Bengaluru, that's exactly when people forget, phones die, and rides take
+twice as long. **Lit Home notices for you.**
+
+## How it works
+
+1. **Leave.** Hold your lantern to leave. Your ETA is your normal ride stretched by tonight's fog
+   (Open-Meteo visibility at the party: dense fog under 200 m makes a 16 min ride ~30 min).
+2. **Nudge.** If you're late beyond a grace period, only you get a gentle check-in: "Fog's thick tonight.
+   Sab theek?" Tap **I'm home** or **Stopped, all good**.
+3. **Group alert.** No answer for 8 minutes, and your friends see "Check on Meher", with how long ago you
+   left, the fog, and your last known status.
+4. **Reached.** Your lantern drifts into your house's window. When every window is lit: *Everyone's home.*
+
+Each friend's lantern walks a path across a foggy street from the party to their house, so the whole group
+can see the night at a glance.
+
+## The hard part: a real delay, a dead phone, or a chai stop?
+
+A safety app that cries wolf gets muted by the second night, and one that stays quiet when it shouldn't is
+worse than nothing. So the escalation is deliberately layered:
+
+- **Grace periods scale with the ride.** You're "late" at your ETA, but nobody is nudged until
+  max(5 min, 20% of the fog-adjusted ride) after it. A 40-minute ride in fog is allowed more slack than a 10-minute one.
+- **Ask the person first, the group second.** A nudge goes only to you. The group hears about it only after
+  8 minutes of silence following that nudge. A nudge can never jump straight to a group alert.
+- **Anti-spam.** At most one nudge per member per 8 minutes, and at most one notification per member per
+  escalation level, claimed in the same conditional write as the decision, so retries and races can't double-send.
+- **The stopped-trip loophole, closed.** "Stopped, all good" pushes your ETA back (by 5 to 120 minutes) and
+  resets the ladder. But a stopped trip stays on the checker's list: if you stop and then go silent past the
+  new ETA, the ladder starts again. Saying "stopped" once can't mute you forever.
+- **A 30-minute hard floor, from the current ETA.** 30 minutes past the ETA that currently stands, with no
+  reply since it was set, the group is always alerted. Because it's measured from the current ETA, a chai
+  stop that pushed the ETA back doesn't trigger it early, and a stop can't hide you past it either.
+- **Hybrid: rules are the floor, the agent makes the judgement calls.** Pure-function rules
+  (`backend/src/common/escalation.py`) propose a candidate. Only then is a **Strands agent** (Gemini) asked,
+  with tools to read the trip and the group (names, home *areas*, timings; never coordinates or tokens). It
+  can choose to wait a bit longer, word the nudge kindly, or point out that a friend lives on the same
+  route. Code then enforces the floor on its answer. **The agent can never downgrade a hard-floor alert**
+  or skip the nudge. If there's no key, the model errors, or it takes over 8 s, the rules' decision stands.
+  Every decision is tagged `agent`, `rules` or `hard-floor` and shown on the board.
+
+## Where AWS fits
+
+| Service | What it does here | Why this service |
+|---|---|---|
+| **Strands Agents** | The escalation agent: tools, structured `wait / nudge / alert_group` output | A small, model-agnostic agent loop with typed structured output, so the decision is data the safety code can check |
+| **AWS Lambda** | One function per API route, plus the checker | A party app is idle 23 hours a day; pay per request, and each route stays small |
+| **Amazon API Gateway** (HTTP API) | The REST API with CORS | The cheapest, lowest-latency way to put Lambda behind HTTPS |
+| **Amazon DynamoDB** | Groups, Members, Trips; GSI `ByJoinCode`, GSI `ActiveByStatus`; conditional writes and transactions | Single-digit-ms key lookups. Transactions make the house claim atomic (two friends joining at once never share a house), and conditional writes make sure a member's reply always beats the checker |
+| **Amazon EventBridge Scheduler** | Runs the checker every minute | Nobody has to keep a tab open for the safety checks to happen |
+| **Amazon SNS** | One topic per party; email with a per-member filter policy | Fan-out with routing built in: one publish reaches exactly the right friends |
+| **AWS Amplify Hosting** | Serves the React build (`amplify.yml`) | Git-connected static hosting with HTTPS and a CDN, no servers |
+
+Diagram and request path: [docs/architecture.md](docs/architecture.md).
+
+![Architecture](docs/architecture.png)
+
+## Privacy
+
+- **No live GPS tracking.** Lit Home never knows where you are on the way home. It knows when you left, your
+  ETA, and your replies.
+- **Home is an area, not an address.** Coordinates are rounded to 2 decimals (~1 km) before they're stored,
+  with a label like "Indiranagar". Only the party's rounded location (~11 km cell) is sent to Open-Meteo.
+- **Tokens are stored hashed** (SHA-256). There are no accounts; each browser keeps its own member token.
+- **Alerts never include a location**, only who, how long since they left, the fog, and the last known status.
+- **Email is optional**, used only for nudges and alerts, and confirmed once by the person themselves.
+
+## Notifications
+
+Every nudge and alert from the checker goes through one notifier (`backend/src/common/notify.py`). Each
+channel is tried on its own, so a failing channel never blocks the others or the checker.
+
+| Channel | Nudge goes to | Alert goes to |
+|---|---|---|
+| In-app (the board, always on, the source of truth) | the member | everyone |
+| Browser notification (service worker) | the member | everyone else |
+| Email via Amazon SNS (if they gave one) | the member | everyone else |
+
+**SNS emails each person once to confirm the subscription; nothing reaches them until they click that
+link.** Locally `SNS_ENABLED` is off and the fast runner prints `would email ...` instead. Browser
+notifications need the board open in a tab (background is fine); there's no Web Push yet.
+
+## Fog-adjusted ETA
+
+The leave handler asks [Open-Meteo](https://open-meteo.com/) (free, no key) for the hourly visibility at the party:
+
+| Visibility | Level | ETA × |
+|---|---|---|
+| over 5 km | clear | 1.0 |
+| 2 to 5 km | haze | 1.1 |
+| 1 to 2 km | mist | 1.25 |
+| 500 m to 1 km | fog | 1.4 |
+| 200 to 500 m | fog | 1.6 |
+| under 200 m | dense | 1.85 |
+
+A reported fog code (WMO 45 or 48) means at least ×1.4. Lookups are cached for 30 minutes. If Open-Meteo is slow
+(3 s timeout) or down, the factor is 1.0 and leaving still works.
+
+## Demo mode
+
+Real nights don't always have fog, and real rides take half an hour. Two environment variables fake both,
+**for demos and recordings only**. While either is set, the board shows a "Demo mode · fog simulated · time
+×20" chip and the fast runner prints `DEMO MODE`.
+
+| Variable | Effect |
+|---|---|
+| `DEMO_FOG_OVERRIDE` | `clear`, `haze`, `mist`, `fog` or `dense`: use that level instead of real weather |
+| `DEMO_TIME_SCALE` | e.g. `20`: every duration (rides, grace, nudge wait, hard floor) is divided by it, so a 25-minute ride takes ~75 s. Shown minutes stay real-world ones |
+
+**The demo video uses both** (`dense`, `×20`), driven by the demo scripts:
 
 ```
-backend/    AWS SAM project (Lambda handlers, shared code, agent)
-frontend/   React + Vite + TypeScript web app
-docs/       Architecture notes
+$env:DEMO_FOG_OVERRIDE="dense"; $env:DEMO_TIME_SCALE="20"; scripts\dev-api-fast.ps1 -Memory
+scripts\demo-seed.ps1     # "New Year's Eve at Koramangala": Asha, Kabir, Rohan, Meher; prints a sign-in link each
+scripts\demo-run.ps1      # drives the night: all leave, Asha home, Rohan stops for chai,
+                          # Kabir nudged then home, Meher silent, group alert, everyone home (~3 min)
 ```
 
-## How to run locally
+macOS/Linux: `scripts/demo-seed.sh`, `scripts/demo-run.sh`. Open each friend's link in its own browser
+profile or private window (each window keeps one signed-in friend). `demo-run --step` waits for Enter
+before each act; `--wait-for-holds` lets you hold-to-leave on camera first. Member tokens are saved to
+`backend/.demo-party.json` (gitignored). For a deployed demo stack:
+`sam deploy --parameter-overrides DemoFogOverride=dense DemoTimeScale=20`.
 
-### Prerequisites
+## Run locally
+
+#### Prerequisites
 
 - Python 3.12+ (Lambda runs 3.12; a newer local Python is fine for the fast runner and tests)
 - Node.js 20+
@@ -38,7 +153,7 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt     # macOS/Linux: .venv/bin/pip
 ```
 
-### Backend, option 1: fast dev runner (day-to-day development)
+#### Backend, option 1: fast dev runner (day-to-day development)
 
 `backend/local_server.py` serves the real Lambda handlers on http://localhost:3000. Each route builds an
 API Gateway-style event and calls the same handler function Lambda runs, so nothing is duplicated.
@@ -52,7 +167,7 @@ scripts\dev-api-fast.ps1 -Memory    # in-memory DynamoDB, no Docker needed (data
 macOS/Linux: `scripts/dev-api-fast.sh` (add `--memory` for in-memory). The tables from `template.yaml`
 are created in LocalStack if they're missing.
 
-### Backend, option 2: SAM local (the official AWS path)
+#### Backend, option 2: SAM local (the official AWS path)
 
 Builds inside the Lambda Python 3.12 container, so your local Python version doesn't matter, then runs the
 API with `sam local start-api` on http://localhost:3000 against LocalStack. Needs Docker running.
@@ -70,7 +185,7 @@ sam build --use-container
 sam deploy --guided                 # first time; afterwards: sam deploy
 ```
 
-### Tests
+#### Tests
 
 ```
 cd backend
@@ -81,7 +196,7 @@ scripts\smoke-test.ps1 https://<api-id>.execute-api.ap-south-1.amazonaws.com   #
 
 macOS/Linux: `scripts/smoke-test.sh [base-url]`.
 
-### Frontend
+#### Frontend
 
 ```
 cd frontend
@@ -92,129 +207,65 @@ npm run dev          # http://localhost:5173, talks to the API on :3000
 Set `VITE_API_URL` (see `frontend/.env.example`) to point at a deployed API instead. `/preview` shows the
 scene components with fake data.
 
-## Fog-adjusted ETA
-
-When someone taps **Leaving**, the backend asks the [Open-Meteo](https://open-meteo.com/) forecast API (free,
-no key) for the hourly visibility and weather code at the party, and stretches the clear-weather ETA:
-
-| Visibility | Level | ETA × |
-|---|---|---|
-| over 5 km | clear | 1.0 |
-| 2 to 5 km | haze | 1.1 |
-| 1 to 2 km | mist | 1.25 |
-| 500 m to 1 km | fog | 1.4 |
-| 200 to 500 m | fog | 1.6 |
-| under 200 m | dense | 1.85 |
-
-A reported fog code (WMO 45 or 48) means at least ×1.4. Lookups are cached for 30 minutes per ~11 km cell and
-hour, and only that rounded location is sent. If Open-Meteo is slow (3 s timeout) or down, the factor is 1.0
-and the request still succeeds. The trip stores the visibility, level and factor it left with, and the board
-shows the party's fog level, which also sets how thick the fog is drawn.
-
-## Escalation: a real delay, a dead phone or a chai stop?
-
-Deterministic rules are the safety floor; a [Strands Agents](https://strandsagents.com/) agent makes the
-judgement calls in between. The agent can make the app smarter but never less safe.
-
-**Rules** (`backend/src/common/escalation.py`, pure functions on the demo-aware clock):
-
-| When | Then |
-|---|---|
-| travelling or stopped, ETA passed | marked late (no message) |
-| late beyond grace = max(5 min, 20% of the fog-adjusted ride), nothing sent yet | candidate: nudge the member |
-| nudged, no reply for 8 min | candidate: alert the group |
-| **30 min past ETA with no reply** | **alert the group, always (hard floor)** |
-| "Stopped, all good" | ladder resets, ETA pushed back |
-
-At most one nudge per member per 8 minutes. After the agent says "wait", it isn't asked again about that
-trip for 3 minutes.
-
-**Agent** (`backend/src/agent/`): called only when the rules produce a candidate, never on quiet ticks. It
-looks up `get_trip_context` (status, minutes overdue, fog, ETA, replies, pings) and `get_group_context`
-(who's home, who lives on a similar route), and returns `{action: wait | nudge | alert_group, reason,
-message}`. It sees names, home *areas* and timings, never coordinates or tokens. After it answers, code
-enforces the floor: a hard-floor alert can't be softened, and a nudge candidate can't jump straight to a
-group alert. If there's no key, the call fails, or it takes over 8 s, the rules' own decision is used with a
-template message. Every decision is logged with the path taken.
-
-**Checker** (`backend/src/handlers/checker.py`): every minute on EventBridge Scheduler, it reads overdue
-trips from the `ActiveByStatus` index, runs rules → agent → floor, and writes the decision
-(`lastDecision {action, reason, message, decidedBy: agent | rules | hard-floor, at}`) and an event on the
-trip. Writes are conditional on the trip being unchanged, so a member's reply always wins a race. Nudges and
-alerts are only recorded for now; delivery over SNS comes next. The fast runner runs the checker itself every
-5 s (every second in demo mode) and prints each decision.
-
-**Model:** Google Gemini by default, through Strands' native provider. Put the key in `backend/.env`
-(gitignored):
-
-```
-MODEL_PROVIDER=gemini
-MODEL_API_KEY=your-gemini-key
-```
-
-`bedrock` works with the function's IAM role (add a `bedrock:InvokeModel` policy to the checker);
-`anthropic`, `openai` and `litellm` need their Strands extra installed. For a deployed stack the key goes in
-the `ModelApiKey` parameter (NoEcho), and only the checker function gets it.
-
-**Try it:** start the fast runner in demo mode, then run the scenario. Three friends leave: one gets home,
-one is nudged and says they stopped, one never replies. It prints each friend's decision timeline.
-
-```
-$env:DEMO_FOG_OVERRIDE="dense"; $env:DEMO_TIME_SCALE="20"; scripts\dev-api-fast.ps1 -Memory
-backend\.venv\Scripts\python backend\scenario_escalation.py
-```
-
-## Notifications
-
-Every nudge and alert from the checker goes through one notifier (`backend/src/common/notify.py`). Each
-channel is tried on its own, so a failing channel never blocks the others or the checker.
-
-| Channel | Nudge goes to | Alert goes to |
-|---|---|---|
-| In-app (the board, always on, the source of truth) | the member | everyone |
-| Browser notification | the member | everyone else |
-| Email via Amazon SNS (if they gave an email) | the member | everyone else |
-
-- **One notification per member per escalation level.** The level is claimed in the same conditional write
-  as the decision, so repeat checks or races can't send twice. A second nudge from the agent still shows on
-  the board but isn't sent again.
-- **Alerts say** who, how long since they left, the fog, and the last known status. Never a location:
-  Lit Home doesn't have one.
-- **Browser:** after you join, the board asks "Let Lit Home tap your shoulder if a friend is late?". When a
-  poll brings a new nudge for you or a new alert about a friend, a small service worker (`frontend/public/sw.js`,
-  notifications only, no caching) shows it, even with the tab in the background. Clicking it opens the
-  party. Seen notifications are remembered in localStorage, so other tabs and later polls don't repeat them.
-  Limits: the board has to be open somewhere (there's no Web Push yet), and browsers poll background tabs less
-  often, about once a minute after 5 minutes.
-- **Email:** one SNS topic per party, created when the first member gives an email. Each subscription filters
-  on the member's id, and each publish lists who it's for. **SNS emails each person once to confirm the
-  subscription; nothing reaches them until they click that link.** Set `SnsEnabled` (default `true`) and,
-  optionally, `AppUrl` for the party link. Locally `SNS_ENABLED` is off and the fast runner prints
-  `would email ...` instead.
-
-## Demo mode (for recordings only)
-
-Real nights don't always have fog, and real rides take half an hour. Two environment variables fake both.
-**They're for demos and recordings only; leave them unset everywhere else.** Whenever either is set, the board
-shows a "Demo mode · fog simulated · time ×20" chip and the fast runner prints `DEMO MODE` on start.
-
-| Variable | Effect |
-|---|---|
-| `DEMO_FOG_OVERRIDE` | `clear`, `haze`, `mist`, `fog` or `dense`: use that level instead of real weather |
-| `DEMO_TIME_SCALE` | e.g. `20`: every trip duration is divided by it, so a 25-minute ride takes ~75 s |
-
-The time scale lives in one helper (`backend/src/common/clock.py`) that every duration goes through, so the
-overdue checker uses the same clock. Shown minutes ("~18 min → ~33 min") stay real-world ones.
-
-```
-$env:DEMO_FOG_OVERRIDE="dense"; $env:DEMO_TIME_SCALE="20"; scripts\dev-api-fast.ps1 -Memory
-DEMO_FOG_OVERRIDE=dense DEMO_TIME_SCALE=20 scripts/dev-api-fast.sh --memory      # macOS/Linux
-sam deploy --parameter-overrides DemoFogOverride=dense DemoTimeScale=20           # a demo stack
-```
+The escalation scenario (3 friends, decision timeline printed) is `backend/scenario_escalation.py`.
 
 ## Configuration
 
-The LLM provider is set with environment variables, see `backend/.env.example`:
+Settings live in `backend/.env` (gitignored); see `backend/.env.example` for every name. The model key is
+the only secret:
 
-- `MODEL_PROVIDER`
-- `MODEL_ID`
+```
+MODEL_PROVIDER=gemini        # or bedrock (uses the Lambda role), anthropic, openai, litellm
+MODEL_API_KEY=your-key       # for a deployed stack: the NoEcho ModelApiKey parameter, given to the checker only
+```
+
+Without a key the rules decide on their own, with template messages.
+
+## Deploy
+
+1. **Backend:** `cd backend && sam build --use-container && sam deploy --guided`. Parameters:
+   `ModelApiKey`, `AllowedOrigin` (your Amplify URL), `AppUrl` (party links in emails), `SnsEnabled`.
+2. **Frontend:** in the Amplify console, connect the repo. `amplify.yml` builds `frontend/`. Set
+   `VITE_API_URL` to the stack's `ApiUrl` output.
+3. Run `scripts/smoke-test.sh <ApiUrl>` against it.
+
+## Known limits and next steps
+
+- **Web Push for closed tabs.** Browser notifications currently come from the open board's polling (background
+  tabs are fine, closed tabs aren't). Web Push with VAPID keys would reach a closed browser.
+- **Cognito auth.** Today a member is a random token in localStorage, which is simple and private but tied to
+  one browser. Cognito (or passkeys) would let you rejoin from another device.
+- **Real route data.** The base ride time is straight-line distance times a road factor, at a fixed city speed. A routing API (e.g.
+  Amazon Location Service) would give real road times, and traffic on top of fog.
+- SMS or WhatsApp alerts, since many people won't confirm an email at 1 a.m.
+- Not yet tried against a live AWS account end to end: SNS email delivery and the Amplify build are
+  configured but untested here; the API, checker and notifier are tested locally (moto) and over HTTP.
+
+## Screenshots
+
+All in [docs/screenshots](docs/screenshots), at 390 px (phone) and 1440 px (desktop), taken from a demo run.
+
+| | Phone (390) | Desktop (1440) |
+|---|---|---|
+| Landing | [landing-390](docs/screenshots/landing-390.png) | [landing-1440](docs/screenshots/landing-1440.png) |
+| Join | [join-390](docs/screenshots/join-390.png) | [join-1440](docs/screenshots/join-1440.png) |
+| Before leaving | [board-before-leaving-390](docs/screenshots/board-before-leaving-390.png) | [board-before-leaving-1440](docs/screenshots/board-before-leaving-1440.png) |
+| On the way, Rohan stopped | [board-travelling-390](docs/screenshots/board-travelling-390.png) | [board-travelling-1440](docs/screenshots/board-travelling-1440.png) |
+| Nudge | [board-nudge-390](docs/screenshots/board-nudge-390.png) (Kabir's phone) | [board-nudge-note-1440](docs/screenshots/board-nudge-note-1440.png) (the reason on his lantern) |
+| Group alert | [board-alert-390](docs/screenshots/board-alert-390.png), [board-alerted-me-390](docs/screenshots/board-alerted-me-390.png) (Meher's view) | [board-alert-1440](docs/screenshots/board-alert-1440.png) |
+| Everyone's home | [everyone-home-390](docs/screenshots/everyone-home-390.png) | [everyone-home-1440](docs/screenshots/everyone-home-1440.png) |
+
+<p>
+  <img src="docs/screenshots/board-nudge-390.png" width="260" alt="Kabir's phone: Lit Home is checking in">
+  <img src="docs/screenshots/board-alerted-me-390.png" width="260" alt="Meher's phone: your friends were told">
+  <img src="docs/screenshots/everyone-home-390.png" width="260" alt="Everyone's home">
+</p>
+
+## Repository layout
+
+```
+backend/    AWS SAM: Lambda handlers, shared code (rules, fog, notifier), Strands agent, tests, demo.py
+frontend/   React 19 + Vite + TypeScript + Tailwind; the fog scene; service worker for notifications
+docs/       architecture, writeup, demo video script, screenshots
+scripts/    dev runners, smoke test, demo seed and run (PowerShell + bash)
+```

@@ -1,0 +1,28 @@
+flowchart TB
+  user(["Friends' phones<br/>browser + service worker"])
+  amplify["AWS Amplify Hosting<br/>React app"]
+  apigw["Amazon API Gateway<br/>HTTP API"]
+  api["AWS Lambda: API<br/>create · join · leave · reply · board"]
+  meteo["Open-Meteo<br/>visibility forecast"]
+  ddb[("Amazon DynamoDB<br/>Groups · Members · Trips<br/>GSI ActiveByStatus · conditional writes")]
+  sns["Amazon SNS<br/>one topic per party · email"]
+  sched["Amazon EventBridge Scheduler<br/>every minute"]
+  subgraph checker["AWS Lambda: checker"]
+    direction LR
+    rules["Rules engine<br/>grace · anti-spam · 30-min floor"]
+    agent["Strands agent<br/>Gemini"]
+    floor["Safety floor<br/>enforced in code"]
+    notifier["Notifier"]
+    rules -- "candidate only" --> agent --> floor --> notifier
+    rules -. "no key · error · 8 s timeout" .-> floor
+  end
+
+  user -- "load app" --> amplify
+  user -- "poll every 10 s" --> apigw --> api
+  api -- "fog on leave" --> meteo
+  api <--> ddb
+  api -- "subscribe email on join" --> sns
+  sched --> rules
+  ddb <-- "overdue trips · decisions + events" --> checker
+  notifier --> sns
+  sns -. "nudge → the member · alert → everyone else" .-> user

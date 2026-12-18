@@ -25,7 +25,7 @@ import {
   promptDismissed,
   showNotification,
 } from "../lib/notifications";
-import { loadSession } from "../lib/session";
+import { loadSession, saveSession } from "../lib/session";
 import { formatClock, tripProgress } from "../lib/time";
 
 const POLL_MS = 10_000;
@@ -65,6 +65,18 @@ function useGroup(groupId: string) {
   return { state, error, clockOffset, refresh };
 }
 
+/** A link like /g/<id>#member=<id>&token=<token> signs this browser in as that member (used by the
+ * demo seed to open each friend in their own window). The fragment never reaches a server, and it's
+ * removed from the address bar straight away. */
+function adoptSessionFromLink(groupId: string) {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const memberId = params.get("member");
+  const memberToken = params.get("token");
+  if (!memberId || !memberToken) return;
+  saveSession({ groupId, memberId, memberToken });
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 /** Raises a browser notification when a poll brings a new nudge for me or a new group alert. */
 function useNotifications(state: GroupState | null, myId: string | undefined) {
   const primed = useRef(false);
@@ -95,6 +107,7 @@ function useNow(offset: number, everyMs = 5000) {
 
 export default function Board() {
   const { groupId = "" } = useParams();
+  useState(() => adoptSessionFromLink(groupId)); // once, before the session is read
   const { state, error, clockOffset, refresh } = useGroup(groupId);
   const now = useNow(clockOffset);
   const session = loadSession();
@@ -171,11 +184,16 @@ export default function Board() {
   const hud = (
     <>
       <header className="absolute top-0 left-0 max-w-[62%] px-6 pt-[max(env(safe-area-inset-top),1.25rem)] md:px-10 md:pt-8">
-        <p className="text-[11px] tracking-[0.2em] text-slate-300/60 uppercase">Lit Home</p>
+        <div className="flex items-center gap-2">
+          {/* on phones the demo chip takes this row, so nothing wraps */}
+          <p className={`text-[11px] tracking-[0.2em] whitespace-nowrap text-slate-300/60 uppercase ${state?.demo ? "hidden md:block" : ""}`}>
+            Lit Home
+          </p>
+          {state?.demo && <DemoChip settings={state.demoSettings} />}
+        </div>
         <h1 className="mt-0.5 line-clamp-2 font-hand text-3xl leading-[0.95] text-lantern-soft md:text-5xl">
           {state?.group.name ?? " "}
         </h1>
-        {state?.demo && <DemoChip settings={state.demoSettings} />}
       </header>
 
       {state && <CodeChip code={state.group.joinCode} />}
@@ -337,7 +355,10 @@ function FogBadge({ fog }: { fog: FogInfo }) {
 /** Honest label when the fog or the clock is simulated. */
 function DemoChip({ settings }: { settings: DemoSettings | undefined }) {
   return (
-    <p className="mt-2 inline-block rounded-full border border-dashed border-lantern-soft/60 px-2 py-0.5 text-[10px] whitespace-nowrap text-lantern-soft/90 md:px-2.5 md:text-[11px]">
+    <p
+      aria-label={demoLabel(settings)}
+      className="inline-block rounded-full border border-dashed border-lantern-soft/60 px-2 py-px text-[10px] whitespace-nowrap text-lantern-soft/90 md:px-2.5 md:text-[11px]"
+    >
       {demoLabel(settings)}
     </p>
   );
