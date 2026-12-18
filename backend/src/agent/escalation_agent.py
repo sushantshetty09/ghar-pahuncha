@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from common.escalation import Candidate
 
 from .context import group_context, trip_context
-from .model import AGENT_TIMEOUT_S, ModelUnavailable, build_model
+from .model import ModelUnavailable, agent_timeout_s, build_model
 
 log = logging.getLogger("lithome.agent")
 
@@ -130,10 +130,11 @@ def decide(
     member_id: str,
     now: datetime,
     *,
-    timeout_s: float = AGENT_TIMEOUT_S,
+    timeout_s: float | None = None,
     model_factory=build_model,
 ) -> AgentDecision:
     """Ask the agent. Raises AgentFailed (with .path) on any problem; never hangs past timeout_s."""
+    timeout_s = agent_timeout_s() if timeout_s is None else timeout_s
     try:
         model = model_factory()
     except ModelUnavailable as err:

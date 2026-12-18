@@ -13,7 +13,7 @@ def aws_env(monkeypatch):
     monkeypatch.delenv("DYNAMODB_ENDPOINT", raising=False)
     monkeypatch.delenv("DEMO_FOG_OVERRIDE", raising=False)
     monkeypatch.delenv("DEMO_TIME_SCALE", raising=False)
-    for name in ("SNS_ENABLED", "SNS_ENDPOINT", "APP_URL", "MODEL_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+    for name in ("SNS_ENABLED", "SNS_ENDPOINT", "APP_URL", "MODEL_API_KEY", "GEMINI_API_KEY", "AGENT_TIMEOUT_S", "GEMINI_THINKING", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
 
 

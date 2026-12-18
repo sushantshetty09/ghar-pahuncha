@@ -59,7 +59,7 @@ def test_gemini_is_the_default_provider(monkeypatch):
     monkeypatch.delenv("MODEL_ID", raising=False)
     monkeypatch.setenv("MODEL_API_KEY", "test-key-not-real")
     model = agent_model.build_model()
-    assert type(model).__name__ == "GeminiModel" and model.get_config()["model_id"] == "gemini-2.5-flash"
+    assert type(model).__name__ == "GeminiModel" and model.get_config()["model_id"] == "gemini-3.5-flash-lite"
 
 
 def test_unknown_or_uninstalled_provider_is_unavailable(monkeypatch):
@@ -91,3 +91,20 @@ def test_invalid_structured_output_is_a_failure(repo):
     fake.update_config(group_id=gid, member_id=mid)
     with pytest.raises(ea.AgentFailed):
         ea.decide(repo, NUDGE, gid, mid, NOW, model_factory=lambda: fake, timeout_s=5)
+
+
+def test_agent_timeout_is_configurable_and_clamped(monkeypatch):
+    assert agent_model.agent_timeout_s() == 8.0
+    for raw, expected in (("25", 25.0), ("1", 3.0), ("500", 50.0), ("soon", 8.0)):
+        monkeypatch.setenv("AGENT_TIMEOUT_S", raw)
+        assert agent_model.agent_timeout_s() == expected
+
+
+def test_gemini_client_meets_its_minimum_deadline_and_thinks_minimally(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "test-key")
+    model = agent_model.build_model()
+    assert model.get_config()["params"]["thinking_config"] == {"thinking_level": "minimal"}
+    # Gemini rejects client deadlines under 10 s; the 8 s answer limit is enforced by decide()
+    assert model.client_args["http_options"]["timeout"] == 10_000
+    monkeypatch.setenv("GEMINI_THINKING", "default")
+    assert "thinking_config" not in agent_model.build_model().get_config()["params"]

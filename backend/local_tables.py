@@ -24,11 +24,19 @@ def table_definitions() -> dict[str, dict[str, Any]]:
     }
 
 
+#: The env var each handler reads for a table's name (see template.yaml's Globals).
+TABLE_ENV = {"GroupsTable": "GROUPS_TABLE", "MembersTable": "MEMBERS_TABLE", "TripsTable": "TRIPS_TABLE"}
+
+
 def create_tables_from_template(client: Any, existing_ok: bool = False) -> list[str]:
-    """Creates each table under its logical name (GroupsTable, ...)."""
+    """Creates each table under the name the handlers will use: GROUPS_TABLE etc. if set (e.g. from
+    backend/.env), otherwise its logical name (GroupsTable, ...)."""
+    import os
+
     existing = set(client.list_tables()["TableNames"]) if existing_ok else set()
     created = []
-    for name, props in table_definitions().items():
+    for logical, props in table_definitions().items():
+        name = (os.environ.get(TABLE_ENV.get(logical, "")) or "").strip() or logical
         if name in existing:
             continue
         kwargs: dict[str, Any] = {

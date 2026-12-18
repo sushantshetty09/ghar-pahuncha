@@ -11,7 +11,7 @@ Parameters:
   ModelId:
     Type: String
     Default: ""
-    Description: Model identifier for the chosen provider (empty = the provider's default, gemini-2.5-flash for gemini)
+    Description: Model identifier for the chosen provider (empty = the provider's default, gemini-3.5-flash-lite for gemini)
   ModelApiKey:
     Type: String
     Default: ""
