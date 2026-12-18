@@ -47,7 +47,7 @@ const NEAR = 1;
 const FAR = 0.42;
 /** How small a lantern gets as it slips into its window. */
 const HOME_SCALE = 0.16;
-/** Horizontal room per traveller along the start line. */
+/** Minimum horizontal room per traveller along the start line. */
 const START_SLOT = 120;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -67,7 +67,9 @@ export default function Journeys({ travellers, width, startY, sizeScale = 1, onA
   // Start points are spaced evenly along the start line, in the same left-to-right order
   // as the houses, so no matter where the houses are, trails don't cross or bunch up.
   const order = [...travellers].sort((p, q) => p.home.x - q.home.x).map((t) => t.id);
-  const span = Math.min(width * 0.84, order.length * START_SLOT);
+  // On wide screens spread out with the street instead of bunching in the middle.
+  const slot = Math.max(START_SLOT, (width * 0.7) / Math.max(1, order.length));
+  const span = Math.min(width * 0.84, order.length * slot);
   const startX = (id: string) => width / 2 - span / 2 + (span * (order.indexOf(id) + 0.5)) / order.length;
   return (
     <div className="pointer-events-none absolute inset-0">

@@ -1,6 +1,6 @@
-# Ghar Pahuncha
+# Lit Home
 
-Friends leaving a winter night party tap **Leaving**, and Ghar Pahuncha works out a fog-adjusted ETA for each of them. If someone hasn't tapped **Reached** in time, it escalates gently: first a ping to them, then an alert to the group. The hard part is telling a real delay apart from a dead phone or a chai stop, without spamming false alarms.
+Friends leaving a winter night party tap **Leaving**, and Lit Home works out a fog-adjusted ETA for each of them. If someone hasn't tapped **Reached** in time, it escalates gently: first a ping to them, then an alert to the group. The hard part is telling a real delay apart from a dead phone or a chai stop, without spamming false alarms.
 
 ## Tech stack
 

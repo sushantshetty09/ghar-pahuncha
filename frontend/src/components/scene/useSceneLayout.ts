@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Point } from "./Journeys";
 
 /** Room below a lantern at the start line for its base, name and caption. */
-const LANTERN_CLEARANCE = 84;
+const LANTERN_CLEARANCE = 96;
 
 export interface SceneLayout {
   width: number;
