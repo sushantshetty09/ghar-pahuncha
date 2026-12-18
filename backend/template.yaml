@@ -1,0 +1,47 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Ghar Pahuncha backend
+
+Parameters:
+  ModelProvider:
+    Type: String
+    Default: bedrock
+    Description: LLM provider used by the agent
+  ModelId:
+    Type: String
+    Default: ""
+    Description: Model identifier for the chosen provider
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    Timeout: 10
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        MODEL_PROVIDER: !Ref ModelProvider
+        MODEL_ID: !Ref ModelId
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/health/app.handler
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
+
+Outputs:
+  ApiUrl:
+    Description: HTTP API base URL
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
