@@ -27,7 +27,8 @@ JOIN_CODE_INDEX = "ByJoinCode"
 STATUS_INDEX = "ActiveByStatus"
 #: Trips the overdue checker cares about. "alert" is already escalated, "stopped" was
 #: confirmed by the member, "home" is done.
-OVERDUE_STATUSES = (TripStatus.TRAVELLING, TripStatus.LATE)
+#: Trips the checker looks at once their ETA has passed. Alerted trips are left alone.
+OVERDUE_STATUSES = (TripStatus.TRAVELLING, TripStatus.STOPPED, TripStatus.LATE)
 
 # Join codes are made unique with a lock item in the groups table, written in the same
 # transaction as the group. Group ids are uuid hex, so they never clash with this prefix.
@@ -83,12 +84,20 @@ def _to_dynamo(value: Any) -> Any:
         return value
     if isinstance(value, float):
         return Decimal(str(value))
+    if isinstance(value, dict):
+        return {k: _to_dynamo(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_to_dynamo(v) for v in value]
     return value
 
 
 def _from_dynamo(value: Any) -> Any:
     if isinstance(value, Decimal):
         return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {k: _from_dynamo(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_from_dynamo(v) for v in value]
     return value
 
 
@@ -319,6 +328,7 @@ class Repository:
         /,
         *,
         if_status: TripStatus | Iterable[TripStatus] | None = None,
+        if_updated_at: datetime | None = None,
         now: datetime | None = None,
         **changes: Any,
     ) -> Trip:
@@ -327,7 +337,8 @@ class Repository:
         Only the named fields are written, so concurrent updates to other fields are kept.
         Pass ``if_status`` to apply the change only while the trip is still in that status
         (e.g. don't escalate a trip the member just marked as reached); otherwise
-        StatusConflict is raised.
+        StatusConflict is raised. ``if_updated_at`` applies it only if nobody changed the
+        trip since it was read (optimistic locking for the checker).
         """
         unknown = set(changes) - (set(Trip.model_fields) - _TRIP_KEYS - {"updated_at"})
         if unknown:
@@ -367,6 +378,10 @@ class Repository:
                 values[f":s{j}"] = TripStatus(status).value
                 placeholders.append(f":s{j}")
             condition += f" AND #status IN ({', '.join(placeholders)})"
+        if if_updated_at is not None:
+            names["#updatedAt"] = "updatedAt"
+            values[":seen"] = to_iso(if_updated_at)
+            condition += " AND #updatedAt = :seen"
 
         try:
             result = self.trips.update_item(
@@ -380,8 +395,8 @@ class Repository:
         except ClientError as err:
             if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
                 raise
-            if if_status is not None:
-                raise StatusConflict(f"trip {member_id} is no longer in {if_status}") from err
+            if if_status is not None or if_updated_at is not None:
+                raise StatusConflict(f"trip {member_id} changed since it was read") from err
             raise TripNotFound(member_id) from err
         return Trip.model_validate(_from_item(result["Attributes"]))
 
@@ -390,7 +405,7 @@ class Repository:
         return [Trip.model_validate(_from_item(i)) for i in items]
 
     def query_overdue_trips(self, now: datetime) -> list[Trip]:
-        """Travelling or late trips whose expected arrival is before ``now``, oldest first."""
+        """Travelling, stopped or late trips whose expected arrival is before ``now``, oldest first."""
         cutoff = to_iso(now)
         trips: list[Trip] = []
         for status in OVERDUE_STATUSES:

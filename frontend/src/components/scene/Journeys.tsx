@@ -6,6 +6,7 @@ import {
   useReducedMotion,
   useTransform,
   type AnimationPlaybackControls,
+  type MotionValue,
 } from "framer-motion";
 import Lantern, { STATUS_COLOR, type LanternStatus } from "./Lantern";
 import { GLASS_CENTER_Y } from "./LanternGlyph";
@@ -23,6 +24,17 @@ export interface Traveller {
   progress: number;
   /** Centre of this traveller's own window on the horizon, in container px. */
   home: Point;
+  /** A small handwritten note under the lantern, e.g. what the checker just decided. */
+  note?: TravellerNote;
+}
+
+export interface TravellerNote {
+  text: string;
+  /** Who decided: "AI", "rules", "safety rule". */
+  tag: string;
+  /** Longer explanation for screen readers and hover. */
+  detail?: string;
+  tone?: "soft" | "alert";
 }
 
 interface JourneysProps {
@@ -121,6 +133,8 @@ function Journey({ traveller: t, from, bend, maxAmp, sizeScale, onArrive, onSele
     ([dep, s]: number[]) => dep * sizeScale * (1 - s * (1 - HOME_SCALE / FAR)),
   );
   const opacity = useTransform(sink, [0, 0.6, 1], [1, 0.9, 0]);
+  // Notes stay readable near the horizon: undo most of the perspective shrink.
+  const noteScale = useTransform(scale, (s) => Math.max(0.8, 0.9 / Math.max(s, 0.01)));
   const zIndex = useTransform(y, (v) => Math.round(v)); // nearer lanterns in front
 
   // Place the lantern on the path whenever progress changes.
@@ -216,8 +230,37 @@ function Journey({ traveller: t, from, bend, maxAmp, sizeScale, onArrive, onSele
           ) : (
             <div className="p-1">{lantern}</div>
           )}
+          {t.note && !home && <LanternNote note={t.note} scale={noteScale} />}
         </div>
       </motion.div>
     </>
+  );
+}
+
+function LanternNote({ note, scale }: { note: TravellerNote; scale: MotionValue<number> }) {
+  const alert = note.tone === "alert";
+  return (
+    <motion.p
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.8 }}
+      style={{ scale, originY: 0 }}
+      title={note.detail}
+      className={`mx-auto -mt-0.5 w-max max-w-[8.5rem] rounded-lg bg-night-950/55 px-1.5 py-0.5 text-center font-hand text-[14px] leading-[1.05] [text-shadow:0_1px_6px_rgb(11_16_32/0.95)] md:max-w-[12rem] md:text-base ${
+        alert ? "text-alert" : "text-slate-100/85"
+      }`}
+    >
+      {note.text}{" "}
+      <span className="sr-only">(decided by </span>
+      <span
+        className={`ml-1 inline-block rounded-full border px-1.5 align-middle font-sans text-[9px] leading-[14px] tracking-wide uppercase ${
+          alert ? "border-alert/60 text-alert" : "border-fog-strong text-slate-300/80"
+        }`}
+      >
+        {note.tag}
+      </span>
+      <span className="sr-only">)</span>
+      {note.detail && <span className="sr-only"> {note.detail}</span>}
+    </motion.p>
   );
 }

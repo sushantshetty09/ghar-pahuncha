@@ -12,6 +12,29 @@ export interface FogInfo {
   source: "open-meteo" | "override" | "fallback";
 }
 
+export type DecisionAction = "wait" | "nudge" | "alert_group";
+export type DecidedBy = "agent" | "rules" | "hard-floor";
+
+/** What the checker decided about an overdue trip. */
+export interface Decision {
+  action: DecisionAction;
+  /** One plain sentence. */
+  reason: string;
+  /** What was sent (empty for wait). */
+  message: string;
+  decidedBy: DecidedBy;
+  at: string;
+  minutesOverdue: number;
+  fogLevel?: FogLevel | null;
+}
+
+export interface TripEvent {
+  kind: "late" | "wait" | "nudge" | "alert" | "stopped" | "reached";
+  at: string;
+  message: string;
+  decidedBy?: DecidedBy | null;
+}
+
 export interface DemoSettings {
   fogOverride: FogLevel | null;
   timeScale: number;
@@ -49,6 +72,8 @@ export interface TripInfo {
   lastPingAt?: string | null;
   lastReplyAt?: string | null;
   lastReply?: Reply | null;
+  lastDecision?: Decision | null;
+  events?: TripEvent[];
   updatedAt: string;
 }
 

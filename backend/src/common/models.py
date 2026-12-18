@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer
 from pydantic.alias_generators import to_camel
@@ -94,6 +94,44 @@ class Member(_Model):
     token_hash: str | None = None
 
 
+class DecisionAction(StrEnum):
+    WAIT = "wait"
+    NUDGE = "nudge"
+    ALERT_GROUP = "alert_group"
+
+
+class DecidedBy(StrEnum):
+    AGENT = "agent"
+    RULES = "rules"
+    HARD_FLOOR = "hard-floor"
+
+
+class Decision(_Model):
+    """What the checker decided about an overdue trip, and why. Shown on the board."""
+
+    action: DecisionAction
+    reason: str = Field(max_length=300)
+    message: str = Field(default="", max_length=300)
+    decided_by: DecidedBy
+    at: UtcDatetime
+    #: Context at decision time, so the board can say "6 min past ETA in dense fog".
+    minutes_overdue: int = 0
+    fog_level: FogLevel | None = None
+
+
+class TripEvent(_Model):
+    """Something that happened to a trip: it went late, a nudge, a wait, a group alert, a reply."""
+
+    kind: Literal["late", "wait", "nudge", "alert", "stopped", "reached"]
+    at: UtcDatetime
+    message: str = ""
+    decided_by: DecidedBy | None = None
+
+
+#: Keep the event log bounded on long nights.
+MAX_TRIP_EVENTS = 30
+
+
 class Trip(_Model):
     group_id: str
     member_id: str
@@ -109,4 +147,6 @@ class Trip(_Model):
     last_ping_at: UtcDatetime | None = None
     last_reply_at: UtcDatetime | None = None
     last_reply: Reply | None = None
+    last_decision: Decision | None = None
+    events: list[TripEvent] = Field(default_factory=list)
     updated_at: UtcDatetime

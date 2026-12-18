@@ -45,3 +45,8 @@ def demo_active() -> bool:
 def demo_settings() -> dict:
     override = fog_override()
     return {"fogOverride": override.value if override else None, "timeScale": time_scale()}
+
+
+def story_minutes(delta: timedelta) -> float:
+    """How many real-world minutes a span of (possibly sped-up) trip time stands for."""
+    return delta.total_seconds() * time_scale() / 60

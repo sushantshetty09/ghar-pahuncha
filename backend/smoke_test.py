@@ -1,7 +1,7 @@
 """End-to-end smoke test over HTTP. Works against any running API: the fast runner,
 `sam local start-api`, or a deployed stack.
 
-    python smoke_test.py                          # http://localhost:3000
+    python smoke_test.py                          # http://127.0.0.1:3000
     python smoke_test.py --base-url https://abc123.execute-api.ap-south-1.amazonaws.com
 
 Uses only the standard library. Exits non-zero on the first failure.
@@ -36,7 +36,8 @@ class Api:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--base-url", default="http://localhost:3000")
+    # 127.0.0.1, not "localhost": on Windows that tries IPv6 first and adds ~2 s to every request.
+    parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     args = parser.parse_args()
     api = Api(args.base_url)
     passed = 0

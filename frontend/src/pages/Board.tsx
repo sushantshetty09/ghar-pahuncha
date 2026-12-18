@@ -14,6 +14,7 @@ import {
 import FogMessage from "../components/ui/FogMessage";
 import { GlowButton, GlowLink } from "../components/ui/GlowButton";
 import { ApiError, getGroup, leave, reply, type DemoSettings, type FogInfo, type GroupState, type TripInfo } from "../lib/api";
+import { DECIDED_BY_TAG, currentDecision, decisionNote, formatDuration, lastKnown, storyMinutes } from "../lib/decisions";
 import { DEFAULT_DENSITY, FOG_DENSITY, demoLabel, fogBadge, fogReason, formatVisibility } from "../lib/fog";
 import { loadSession } from "../lib/session";
 import { formatClock, tripProgress } from "../lib/time";
@@ -105,6 +106,7 @@ export default function Board() {
         const home = layout.anchors[m.memberId];
         if (!home) return [];
         const trip = trips.get(m.memberId);
+        const decision = currentDecision(trip);
         return [
           {
             id: m.memberId,
@@ -113,6 +115,14 @@ export default function Board() {
             // still at the party: resting on the start line, staggered in two rows so names don't collide
             progress: trip ? tripProgress(trip, now) : (rank % 2) * 0.09,
             home,
+            note: decision
+              ? {
+                  text: decisionNote(decision, m.memberId === me?.memberId ? "you" : m.displayName),
+                  tag: DECIDED_BY_TAG[decision.decidedBy],
+                  detail: decision.reason,
+                  tone: decision.action === "alert_group" ? "alert" : "soft",
+                }
+              : undefined,
           },
         ];
       })
@@ -121,6 +131,12 @@ export default function Board() {
   const markArrived = useCallback((id: string) => setArrived((a) => (a.has(id) ? a : new Set(a).add(id))), []);
   const sizeScale = layout ? Math.min(1.3, Math.max(1, layout.width / 480)) : 1;
   const fatal = error?.kind === "http" && error.status === 404;
+  const timeScale = state?.demoSettings?.timeScale ?? 1;
+  // Friends the group has been asked to check on (not me: I get my own message below).
+  const alerts = members.flatMap((m) => {
+    const trip = trips.get(m.memberId);
+    return trip?.status === "alert" && m.memberId !== me?.memberId ? [{ member: m, trip }] : [];
+  });
   // Real fog at the party sets the scene. When everyone's home it thins a little, so the glow shows.
   const realDensity = state ? FOG_DENSITY[state.fog.fogLevel] ?? DEFAULT_DENSITY : DEFAULT_DENSITY;
   const fogDensity = allHome ? realDensity * 0.6 : realDensity;
@@ -185,6 +201,20 @@ export default function Board() {
 
       <footer className="absolute inset-x-0 bottom-0 bg-linear-to-t from-night-950 via-night-950/85 to-transparent pt-10 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
         <div ref={controlsRef} className="pointer-events-auto mx-auto max-w-md px-6">
+          {alerts.length > 0 && (
+            <div role="alert" className="mb-4 flex flex-col gap-2">
+              {alerts.map(({ member, trip }) => (
+                <div key={member.memberId} className="border-l-2 border-alert/70 pl-3">
+                  <p className="font-hand text-2xl leading-tight text-cold">Check on {member.displayName}</p>
+                  <p className="text-sm leading-snug text-slate-200/85">
+                    {formatDuration(storyMinutes(now - Date.parse(trip.expectedArrivalAt), timeScale))} past their ETA.{" "}
+                    {lastKnown(trip, now, timeScale)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-300/65">Give them a call, or ask whoever lives nearby.</p>
+                </div>
+              ))}
+            </div>
+          )}
           {state && (
             <MyActions
               groupId={groupId}
@@ -387,6 +417,8 @@ function MyActions({
   }
 
   const eta = formatClock(trip.expectedArrivalAt);
+  const decision = currentDecision(trip);
+  const nudge = decision && decision.action !== "wait" && decision.message ? decision : null;
   // The fog they left in explains their ETA (not tonight's latest reading).
   const tripReason = trip.fogLevel
     ? fogReason({ fogLevel: trip.fogLevel, visibilityM: trip.visibilityM ?? null, fogFactor: trip.fogFactor }, trip.baseEtaMinutes)
@@ -394,13 +426,31 @@ function MyActions({
   return (
     <div className="pb-1">
       <p className="text-center font-hand text-3xl text-lantern-soft">
-        {trip.status === "stopped" ? `Taking a break. Home by ~${eta}` : `Home by ~${eta}`}
+        {trip.status === "stopped"
+          ? `Taking a break. Home by ~${eta}`
+          : trip.status === "late" || trip.status === "alert"
+            ? `Expected home ~${eta}`
+            : `Home by ~${eta}`}
       </p>
-      {tripReason && trip.status !== "stopped" && (
+      {tripReason && trip.status !== "stopped" && !nudge && (
         <p className="mx-auto mt-0.5 max-w-sm text-center text-xs leading-snug text-slate-300/75">{tripReason}</p>
       )}
-      {trip.status === "late" && <p className="text-center text-sm text-[#ffa25c]">Running a bit late. Tap below so no one worries.</p>}
-      {trip.status === "alert" && <p className="text-center text-sm text-alert">Your friends are checking on you. Let them know you're okay.</p>}
+      {nudge ? (
+        <div role="alert" className="mx-auto mt-3 max-w-sm text-center">
+          <p className="text-[11px] tracking-[0.18em] text-slate-300/60 uppercase">
+            {trip.status === "alert" ? "Your friends were told" : "Checking in on you"}
+          </p>
+          <p className="mt-1 font-hand text-2xl leading-tight text-window [text-shadow:0_0_18px_rgb(255_181_71/0.45)]">
+            “{nudge.message}”
+          </p>
+          {trip.status === "alert" && <p className="mt-1 text-sm text-alert">Let them know you're okay.</p>}
+        </div>
+      ) : (
+        <>
+          {trip.status === "late" && <p className="text-center text-sm text-[#ffa25c]">Running a bit late. Tap below so no one worries.</p>}
+          {trip.status === "alert" && <p className="text-center text-sm text-alert">Your friends are checking on you. Let them know you're okay.</p>}
+        </>
+      )}
       <div className="mt-4 flex flex-col gap-3">
         <GlowButton disabled={busy} onClick={() => act(() => reply(groupId, credentials, "reached"))}>
           I'm home

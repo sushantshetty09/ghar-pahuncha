@@ -201,7 +201,7 @@ def test_update_trip_rejects_key_and_unknown_fields(repo):
         repo.update_trip(group.group_id, "nobody", status=TripStatus.LATE)
 
 
-def test_overdue_query_returns_only_travelling_and_late_past_eta(repo):
+def test_overdue_query_returns_travelling_stopped_and_late_past_eta(repo):
     group = repo.create_group("Winter party")
 
     def trip(house, status, expected_in_minutes):
@@ -222,12 +222,12 @@ def test_overdue_query_returns_only_travelling_and_late_past_eta(repo):
     late_overdue = trip(1, TripStatus.LATE, -30)
     trip(2, TripStatus.TRAVELLING, 15)  # not due yet
     trip(3, TripStatus.ALERT, -40)  # already escalated
-    trip(4, TripStatus.STOPPED, -20)  # member said they stopped
+    stopped_overdue = trip(4, TripStatus.STOPPED, -20)  # past even the pushed-back ETA
     trip(5, TripStatus.HOME, -50)  # reached
 
     overdue = repo.query_overdue_trips(NOW)
 
-    assert [t.member_id for t in overdue] == [late_overdue, travelling_overdue]  # oldest ETA first
+    assert [t.member_id for t in overdue] == [late_overdue, stopped_overdue, travelling_overdue]  # oldest ETA first
 
 
 def test_overdue_query_excludes_trip_due_exactly_now(repo):

@@ -111,6 +111,59 @@ hour, and only that rounded location is sent. If Open-Meteo is slow (3 s timeout
 and the request still succeeds. The trip stores the visibility, level and factor it left with, and the board
 shows the party's fog level, which also sets how thick the fog is drawn.
 
+## Escalation: a real delay, a dead phone or a chai stop?
+
+Deterministic rules are the safety floor; a [Strands Agents](https://strandsagents.com/) agent makes the
+judgement calls in between. The agent can make the app smarter but never less safe.
+
+**Rules** (`backend/src/common/escalation.py`, pure functions on the demo-aware clock):
+
+| When | Then |
+|---|---|
+| travelling or stopped, ETA passed | marked late (no message) |
+| late beyond grace = max(5 min, 20% of the fog-adjusted ride), nothing sent yet | candidate: nudge the member |
+| nudged, no reply for 8 min | candidate: alert the group |
+| **30 min past ETA with no reply** | **alert the group, always (hard floor)** |
+| "Stopped, all good" | ladder resets, ETA pushed back |
+
+At most one nudge per member per 8 minutes. After the agent says "wait", it isn't asked again about that
+trip for 3 minutes.
+
+**Agent** (`backend/src/agent/`): called only when the rules produce a candidate, never on quiet ticks. It
+looks up `get_trip_context` (status, minutes overdue, fog, ETA, replies, pings) and `get_group_context`
+(who's home, who lives on a similar route), and returns `{action: wait | nudge | alert_group, reason,
+message}`. It sees names, home *areas* and timings, never coordinates or tokens. After it answers, code
+enforces the floor: a hard-floor alert can't be softened, and a nudge candidate can't jump straight to a
+group alert. If there's no key, the call fails, or it takes over 8 s, the rules' own decision is used with a
+template message. Every decision is logged with the path taken.
+
+**Checker** (`backend/src/handlers/checker.py`): every minute on EventBridge Scheduler, it reads overdue
+trips from the `ActiveByStatus` index, runs rules → agent → floor, and writes the decision
+(`lastDecision {action, reason, message, decidedBy: agent | rules | hard-floor, at}`) and an event on the
+trip. Writes are conditional on the trip being unchanged, so a member's reply always wins a race. Nudges and
+alerts are only recorded for now; delivery over SNS comes next. The fast runner runs the checker itself every
+5 s (every second in demo mode) and prints each decision.
+
+**Model:** Google Gemini by default, through Strands' native provider. Put the key in `backend/.env`
+(gitignored):
+
+```
+MODEL_PROVIDER=gemini
+MODEL_API_KEY=your-gemini-key
+```
+
+`bedrock` works with the function's IAM role (add a `bedrock:InvokeModel` policy to the checker);
+`anthropic`, `openai` and `litellm` need their Strands extra installed. For a deployed stack the key goes in
+the `ModelApiKey` parameter (NoEcho), and only the checker function gets it.
+
+**Try it:** start the fast runner in demo mode, then run the scenario. Three friends leave: one gets home,
+one is nudged and says they stopped, one never replies. It prints each friend's decision timeline.
+
+```
+$env:DEMO_FOG_OVERRIDE="dense"; $env:DEMO_TIME_SCALE="20"; scripts\dev-api-fast.ps1 -Memory
+backend\.venv\Scripts\python backend\scenario_escalation.py
+```
+
 ## Demo mode (for recordings only)
 
 Real nights don't always have fog, and real rides take half an hour. Two environment variables fake both.

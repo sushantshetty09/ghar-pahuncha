@@ -160,3 +160,13 @@ def test_demo_mode_override_and_time_scale(api, monkeypatch):
     assert board["demo"] is True
     assert board["demoSettings"] == {"fogOverride": "dense", "timeScale": 20.0}
     assert board["fog"]["fogLevel"] == "dense"
+
+
+def test_replies_are_recorded_as_events(api):
+    group = _party(api)
+    asha = _join(api, group["joinCode"], "Asha")
+    gid, me = group["groupId"], {"memberId": asha["member"]["memberId"]}
+    _leave(api, gid, asha)
+    api("reply", "POST", {"groupId": gid}, {**me, "reply": "stopped_ok", "minutes": 30}, asha["memberToken"])
+    _, body = api("reply", "POST", {"groupId": gid}, {**me, "reply": "reached"}, asha["memberToken"])
+    assert [(e["kind"], e["message"]) for e in body["trip"]["events"]] == [("stopped", "30 min"), ("reached", "")]

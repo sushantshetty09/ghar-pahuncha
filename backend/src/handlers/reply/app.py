@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from common.clock import trip_duration
 from common.http import HttpError, api_handler, authenticate, parse_body, path_param, public_trip, response
-from common.models import EscalationLevel, Reply, TripStatus
+from common.models import MAX_TRIP_EVENTS, EscalationLevel, Reply, TripEvent, TripStatus
 
 
 class ReplyRequest(BaseModel):
@@ -33,6 +33,7 @@ def handler(event, repo):
             status=TripStatus.HOME,
             last_reply=Reply.REACHED,
             last_reply_at=now,
+            events=[*trip.events, TripEvent(kind="reached", at=now)][-MAX_TRIP_EVENTS:],
             now=now,
         )
     else:
@@ -45,6 +46,7 @@ def handler(event, repo):
             status=TripStatus.STOPPED,
             last_reply=Reply.STOPPED_OK,
             last_reply_at=now,
+            events=[*trip.events, TripEvent(kind="stopped", at=now, message=f"{minutes} min")][-MAX_TRIP_EVENTS:],
             # a stop pushes the ETA back; a calm reply also resets any escalation
             expected_arrival_at=max(trip.expected_arrival_at, now) + trip_duration(minutes),
             escalation_level=EscalationLevel.NONE,

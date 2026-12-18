@@ -5,12 +5,18 @@ Description: Lit Home backend
 Parameters:
   ModelProvider:
     Type: String
-    Default: bedrock
-    Description: LLM provider used by the agent
+    Default: gemini
+    AllowedValues: [gemini, bedrock, anthropic, openai, litellm]
+    Description: LLM provider for the escalation agent (gemini is native in Strands; others need their extra)
   ModelId:
     Type: String
     Default: ""
-    Description: Model identifier for the chosen provider
+    Description: Model identifier for the chosen provider (empty = the provider's default, gemini-2.5-flash for gemini)
+  ModelApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: API key for the provider (not needed for bedrock). Empty = the rules decide alone.
   AllowedOrigin:
     Type: String
     Default: "*"
@@ -166,6 +172,31 @@ Resources:
 
   # Privacy: no table stores live GPS tracks. Only an approximate home area
   # (rounded to 2 decimals) and trip timestamps.
+
+  CheckerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/checker.handler
+      Description: Every minute, escalates overdue trips (rules, then the agent, then the safety floor)
+      # Up to 8 s per agent call; past the budget the rules decide without it.
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          MODEL_API_KEY: !Ref ModelApiKey
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref GroupsTable
+      Events:
+        EveryMinute:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(1 minute)
+            Description: Lit Home overdue-trip checker
 
   GroupsTable:
     Type: AWS::DynamoDB::Table

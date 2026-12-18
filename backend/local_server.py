@@ -10,6 +10,10 @@ a second, no Docker build step.
 
 DynamoDB endpoint: DYNAMODB_ENDPOINT, default http://localhost:4566 (LocalStack).
 Tables from template.yaml are created there if missing.
+
+The overdue checker (the job EventBridge runs every minute on AWS) runs here in a background
+loop every 5 s, every second with DEMO_TIME_SCALE, and prints each decision. --no-checker
+turns it off. Settings and API keys are read from backend/.env if it exists.
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ import json
 import os
 import re
 import sys
+import threading
+import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -87,11 +94,84 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("POST")
 
 
+def load_dotenv(path: Path) -> list[str]:
+    """KEY=value lines from backend/.env, without overriding the real environment. Returns names."""
+    if not path.exists():
+        return []
+    loaded = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
+def serialise_moto() -> None:
+    """moto isn't thread-safe (a failed transaction restores a whole-table snapshot), and the
+    server and the checker run on several threads. DynamoDB treats each request atomically, so
+    do the same: one request at a time."""
+    from botocore.client import BaseClient
+
+    lock = threading.Lock()
+    real = BaseClient._make_api_call
+
+    def one_at_a_time(self, operation, params):
+        with lock:
+            return real(self, operation, params)
+
+    BaseClient._make_api_call = one_at_a_time
+
+
+def describe_agent() -> str:
+    from agent.model import ModelUnavailable, build_model, provider_name
+
+    try:
+        model = build_model()
+    except ModelUnavailable as err:
+        return f"off ({err}); the rules decide alone"
+    model_id = model.get_config().get("model_id")
+    return f"{provider_name()} / {model_id}"
+
+
+def checker_loop(interval: float) -> None:
+    from common.db import get_repository
+    from handlers.checker import run_checks
+
+    while True:
+        time.sleep(interval)
+        try:
+            for d in run_checks(get_repository()):
+                stamp = datetime.now().strftime("%H:%M:%S")
+                if d["action"] in ("late", "skipped"):
+                    print(f"[checker {stamp}] {d['name']}: {d['action']}", flush=True)
+                    continue
+                floor = " (hard floor)" if d.get("hardFloor") else ""
+                print(
+                    f"[checker {stamp}] {d['name']}: candidate {d['candidate']}{floor} -> {d['action']} "
+                    f"by {d['decidedBy']} via {d['path']}\n    reason: {d['reason']}"
+                    + (f"\n    message: {d['message']}" if d["message"] else ""),
+                    flush=True,
+                )
+        except Exception as err:  # noqa: BLE001 - keep the loop alive
+            print(f"[checker] error: {err}", flush=True)
+
+
 def main() -> None:
+    # Windows consoles aren't UTF-8 by default; messages can contain emoji.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=3000)
     parser.add_argument("--memory", action="store_true", help="in-memory DynamoDB (moto) instead of LocalStack")
+    parser.add_argument("--no-checker", action="store_true", help="don't run the overdue checker loop")
     args = parser.parse_args()
+    from_env_file = load_dotenv(ROOT / ".env")
 
     os.environ.setdefault("AWS_REGION", "ap-south-1")
     os.environ.setdefault("AWS_DEFAULT_REGION", os.environ["AWS_REGION"])
@@ -111,6 +191,7 @@ def main() -> None:
         os.environ["AWS_ACCESS_KEY_ID"] = "testing"
         os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
         mock_aws().start()
+        serialise_moto()
         create_tables_from_template(boto3.client("dynamodb"))
     else:
         from botocore.exceptions import EndpointConnectionError
@@ -136,6 +217,14 @@ def main() -> None:
     if demo_active():
         d = demo_settings()
         print(f"  DEMO MODE (not real data): fog={d['fogOverride'] or 'real'}  time x{d['timeScale']:g}", flush=True)
+    if from_env_file:
+        print(f"  read from backend/.env: {', '.join(sorted(from_env_file))}", flush=True)
+    if not args.no_checker:
+        from common.clock import time_scale
+
+        interval = 1.0 if time_scale() >= 5 else 5.0
+        threading.Thread(target=checker_loop, args=(interval,), daemon=True, name="checker").start()
+        print(f"  checker: every {interval:g}s  agent: {describe_agent()}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
