@@ -1,25 +1,8 @@
-from pathlib import Path
-
 import boto3
 import pytest
-import yaml
 from moto import mock_aws
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "template.yaml"
-TABLES = ("GroupsTable", "MembersTable", "TripsTable")
-
-
-class _CfnLoader(yaml.SafeLoader):
-    """Reads template.yaml, ignoring CloudFormation tags like !Ref and !Sub."""
-
-
-_CfnLoader.add_multi_constructor("!", lambda loader, suffix, node: None)
-
-
-def _table_definitions() -> dict[str, dict]:
-    resources = yaml.load(TEMPLATE.read_text(), Loader=_CfnLoader)["Resources"]
-    return {name: resources[name]["Properties"] for name in TABLES}
-
+from local_tables import create_tables_from_template
 
 @pytest.fixture(autouse=True)
 def aws_env(monkeypatch):
@@ -35,16 +18,37 @@ def repo():
     from common.db import Repository
 
     with mock_aws():
-        client = boto3.client("dynamodb")
         # Create the tables exactly as template.yaml defines them, so tests catch drift.
-        for name, props in _table_definitions().items():
-            kwargs = {
-                "TableName": name,
-                "BillingMode": props["BillingMode"],
-                "AttributeDefinitions": props["AttributeDefinitions"],
-                "KeySchema": props["KeySchema"],
-            }
-            if "GlobalSecondaryIndexes" in props:
-                kwargs["GlobalSecondaryIndexes"] = props["GlobalSecondaryIndexes"]
-            client.create_table(**kwargs)
+        create_tables_from_template(boto3.client("dynamodb"))
         yield Repository(groups_table="GroupsTable", members_table="MembersTable", trips_table="TripsTable")
+
+
+@pytest.fixture
+def api(repo, monkeypatch):
+    """Calls handlers the way API Gateway would, against the moto tables."""
+    import json
+
+    from common import db
+
+    monkeypatch.setattr(db, "get_repository", lambda: repo)
+    from common import http
+
+    monkeypatch.setattr(http, "get_repository", lambda: repo)
+
+    def call(module: str, method="GET", path_params=None, body=None, token=None):
+        import importlib
+
+        handler = importlib.import_module(f"handlers.{module}.app").handler
+        headers = {"content-type": "application/json"}
+        if token:
+            headers["authorization"] = f"Bearer {token}"
+        event = {
+            "requestContext": {"http": {"method": method}},
+            "pathParameters": path_params or {},
+            "headers": headers,
+            "body": json.dumps(body) if body is not None else None,
+        }
+        res = handler(event, None)
+        return res["statusCode"], json.loads(res["body"])
+
+    return call

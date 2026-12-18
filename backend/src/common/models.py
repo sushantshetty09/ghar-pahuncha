@@ -82,6 +82,8 @@ class Member(_Model):
     home_lng: ApproxLongitude
     contact_email: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     joined_at: UtcDatetime
+    #: sha256 of the member's secret token. Never sent to clients.
+    token_hash: str | None = None
 
 
 class Trip(_Model):

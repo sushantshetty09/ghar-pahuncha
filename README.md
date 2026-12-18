@@ -28,7 +28,13 @@ _TODO_
 
 ### Backend
 
-_TODO_
+```
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-dev.txt   # macOS/Linux: .venv/bin/pip
+.venv\Scripts\python local_api.py                   # API on http://localhost:3001, in-memory DynamoDB
+.venv\Scripts\python -m pytest                      # tests
+```
 
 ### Frontend
 

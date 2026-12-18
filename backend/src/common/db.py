@@ -179,6 +179,7 @@ class Repository:
         home_lat: float,
         home_lng: float,
         contact_email: str | None = None,
+        token_hash: str | None = None,
         now: datetime | None = None,
     ) -> Member:
         if self.get_group(group_id) is None:
@@ -192,6 +193,7 @@ class Repository:
             home_lat=home_lat,
             home_lng=home_lng,
             contact_email=contact_email,
+            token_hash=token_hash,
             joined_at=now or _now(),
         )
         # Read-then-write: two people picking the same house at the same instant could

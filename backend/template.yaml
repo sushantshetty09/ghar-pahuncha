@@ -11,6 +11,10 @@ Parameters:
     Type: String
     Default: ""
     Description: Model identifier for the chosen provider
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: Frontend origin allowed by CORS (e.g. the Amplify URL)
 
 Globals:
   Function:
@@ -27,10 +31,22 @@ Globals:
         GROUPS_TABLE: !Ref GroupsTable
         MEMBERS_TABLE: !Ref MembersTable
         TRIPS_TABLE: !Ref TripsTable
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
 
 Resources:
   HttpApi:
     Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowHeaders:
+          - content-type
+          - authorization
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
 
   HealthFunction:
     Type: AWS::Serverless::Function
@@ -43,6 +59,93 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /health
             Method: GET
+
+  CreateGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/create_group/app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GroupsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /groups
+            Method: POST
+
+  JoinGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/join_group/app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GroupsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MembersTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /groups/join
+            Method: POST
+
+  GetGroupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/get_group/app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GroupsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /groups/{groupId}
+            Method: GET
+
+  LeaveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/leave/app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GroupsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /groups/{groupId}/leave
+            Method: POST
+
+  ReplyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/reply/app.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /groups/{groupId}/reply
+            Method: POST
 
   # Privacy: no table stores live GPS tracks. Only an approximate home area
   # (rounded to 2 decimals) and trip timestamps.
