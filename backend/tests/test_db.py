@@ -260,8 +260,31 @@ def test_racing_joins_get_different_houses(repo, monkeypatch):
     assert [m.display_name for m in repo.list_members(group.group_id)] == ["Asha", "Kabir"]
 
 
-def test_concurrent_joins_never_share_a_house(repo):
+def test_concurrent_joins_never_share_a_house(repo, monkeypatch):
     import threading
+
+    # DynamoDB applies each request atomically. moto doesn't: a failed transaction restores a
+    # snapshot of the whole table, which can erase a claim another thread just committed. So
+    # serialise single requests (as DynamoDB would) and let the threads race between them:
+    # all six read an empty street, then fight over the same houses.
+    client = repo._client
+    real_call = client._make_api_call
+    request_lock = threading.Lock()
+
+    def one_request_at_a_time(operation, params):
+        with request_lock:
+            return real_call(operation, params)
+
+    monkeypatch.setattr(client, "_make_api_call", one_request_at_a_time)
+    reads = threading.Barrier(6)
+    real_list = repo.list_members
+
+    def list_then_wait(group_id):
+        members = real_list(group_id)
+        reads.wait()  # nobody writes until everyone has read: every join's view is stale
+        return members
+
+    monkeypatch.setattr(repo, "list_members", list_then_wait)
 
     group = repo.create_group("Winter party")
     barrier = threading.Barrier(6)

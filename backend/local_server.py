@@ -131,6 +131,11 @@ def main() -> None:
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Lit Home API (fast runner) on http://localhost:{args.port}  DynamoDB: {store}", flush=True)
+    from common.clock import demo_active, demo_settings
+
+    if demo_active():
+        d = demo_settings()
+        print(f"  DEMO MODE (not real data): fog={d['fogOverride'] or 'real'}  time x{d['timeScale']:g}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

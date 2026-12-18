@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import datetime
 import sys
 import urllib.error
 import urllib.request
@@ -79,6 +80,14 @@ def main() -> int:
     status, body, _ = api.call("POST", f"/groups/{gid}/leave", me, asha["memberToken"])
     check("POST /groups/{id}/leave starts a trip", status == 201 and body["trip"]["status"] == "travelling", body)
     eta = body["trip"]["expectedArrivalAt"]
+    trip, fog = body["trip"], body.get("fog") or {}
+    check(
+        "  trip records the fog it left in",
+        {"fogFactor", "fogLevel", "visibilityM"} <= set(trip) and fog.get("fogLevel") == trip["fogLevel"]
+        and fog.get("source") in {"open-meteo", "override", "fallback"},
+        body,
+    )
+    ride_min = (datetime.fromisoformat(trip["expectedArrivalAt"]) - datetime.fromisoformat(trip["leftAt"])).total_seconds() / 60
 
     status, body, _ = api.call("POST", f"/groups/{gid}/reply", {**me, "reply": "stopped_ok", "minutes": 15}, asha["memberToken"])
     check("POST /reply stopped_ok pushes the ETA back", status == 200 and body["trip"]["status"] == "stopped" and body["trip"]["expectedArrivalAt"] > eta, body)
@@ -89,6 +98,25 @@ def main() -> int:
     check("GET /groups/{id} returns the board", status == 200 and len(body["members"]) == 2 and body["trips"][0]["status"] == "home", body)
     leaked = {"homeLat", "homeLng", "tokenHash", "contactEmail"} & set(body["members"][0])
     check("  no home coordinates or tokens are exposed", not leaked, leaked)
+    board_fog = body.get("fog") or {}
+    check(
+        "  board has the party's fog",
+        board_fog.get("fogLevel") in {"clear", "haze", "mist", "fog", "dense"} and board_fog.get("fogFactor", 0) >= 1,
+        board_fog,
+    )
+    print(f"       fog: {board_fog.get('fogLevel')}, visibility {board_fog.get('visibilityM')} m, "
+          f"x{board_fog.get('fogFactor')} ({board_fog.get('source')})")
+    if body.get("demo"):
+        demo = body.get("demoSettings") or {}
+        scale = demo.get("timeScale", 1)
+        expected = trip["baseEtaMinutes"] * trip["fogFactor"] / scale
+        check(
+            f"  demo mode: fog {demo.get('fogOverride')}, time x{scale:g}, ride {ride_min * 60:.0f}s",
+            (demo.get("fogOverride") is None or board_fog.get("source") == "override") and abs(ride_min - expected) < 0.05,
+            (demo, trip),
+        )
+    else:
+        check("  real time: ride is base x fog", abs(ride_min - trip["baseEtaMinutes"] * trip["fogFactor"]) < 0.05, trip)
     status, body, _ = api.call("GET", "/groups/does-not-exist")
     check("  unknown party is a 404", status == 404, body)
 

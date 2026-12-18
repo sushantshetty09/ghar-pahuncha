@@ -52,6 +52,14 @@ class Reply(StrEnum):
     STOPPED_OK = "stopped_ok"
 
 
+class FogLevel(StrEnum):
+    CLEAR = "clear"
+    HAZE = "haze"
+    MIST = "mist"
+    FOG = "fog"
+    DENSE = "dense"
+
+
 class EscalationLevel(IntEnum):
     NONE = 0
     PINGED_MEMBER = 1
@@ -93,6 +101,9 @@ class Trip(_Model):
     left_at: UtcDatetime
     base_eta_minutes: int = Field(ge=1, le=600)
     fog_factor: float = Field(ge=1.0, le=5.0)
+    #: Fog when they left, as reported (or simulated in demo mode).
+    visibility_m: int | None = Field(default=None, ge=0)
+    fog_level: FogLevel | None = None
     expected_arrival_at: UtcDatetime
     escalation_level: EscalationLevel = EscalationLevel.NONE
     last_ping_at: UtcDatetime | None = None

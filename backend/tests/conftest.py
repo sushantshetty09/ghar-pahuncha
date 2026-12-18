@@ -11,6 +11,22 @@ def aws_env(monkeypatch):
     monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-south-1")
     monkeypatch.setenv("AWS_REGION", "ap-south-1")
     monkeypatch.delenv("DYNAMODB_ENDPOINT", raising=False)
+    monkeypatch.delenv("DEMO_FOG_OVERRIDE", raising=False)
+    monkeypatch.delenv("DEMO_TIME_SCALE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_weather(monkeypatch):
+    """Tests never call Open-Meteo. Weather is "unavailable" unless a test stubs fetch_forecast."""
+    from common import fog
+
+    def offline(lat, lng):
+        raise OSError("network disabled in tests")
+
+    monkeypatch.setattr(fog, "fetch_forecast", offline)
+    fog.clear_cache()
+    yield
+    fog.clear_cache()
 
 
 @pytest.fixture

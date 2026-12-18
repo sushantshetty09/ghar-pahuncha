@@ -1,14 +1,11 @@
-"""Rough fog-adjusted ETA. A placeholder until the agent and weather data take over."""
+"""Base (clear-weather) ETA from the party to a home area. Fog is applied separately (fog.py)."""
 
 import math
-import os
-from datetime import datetime, timedelta, timezone
 
 AVG_SPEED_KMH = 22.0  # city driving at night, signals included
 ROAD_FACTOR = 1.35  # roads are longer than straight lines
 MIN_ETA_MINUTES = 5
 DEFAULT_ETA_MINUTES = 25  # when the party has no location
-IST = timezone(timedelta(hours=5, minutes=30))  # no DST, so a fixed offset is exact
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -26,12 +23,3 @@ def base_eta_minutes(
         return DEFAULT_ETA_MINUTES
     km = haversine_km(party_lat, party_lng, home_lat, home_lng) * ROAD_FACTOR
     return max(MIN_ETA_MINUTES, round(km / AVG_SPEED_KMH * 60))
-
-
-def fog_factor(when: datetime) -> float:
-    """Winter nights are foggier. FOG_FACTOR overrides it (handy for demos)."""
-    override = os.environ.get("FOG_FACTOR")
-    if override:
-        return min(5.0, max(1.0, float(override)))
-    hour = when.astimezone(IST).hour
-    return 1.3 if hour >= 22 or hour < 7 else 1.1

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any
@@ -19,8 +19,9 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
+from .clock import trip_duration
 from .join_code import generate_join_code, is_valid_join_code, normalize_join_code
-from .models import Group, Member, Trip, TripStatus, to_iso
+from .models import FogLevel, Group, Member, Trip, TripStatus, to_iso
 
 JOIN_CODE_INDEX = "ByJoinCode"
 STATUS_INDEX = "ActiveByStatus"
@@ -284,6 +285,8 @@ class Repository:
         *,
         base_eta_minutes: int,
         fog_factor: float,
+        visibility_m: int | None = None,
+        fog_level: FogLevel | None = None,
         now: datetime | None = None,
     ) -> Trip:
         """Start (or restart) the member's one active trip."""
@@ -297,7 +300,9 @@ class Repository:
             left_at=left_at,
             base_eta_minutes=base_eta_minutes,
             fog_factor=fog_factor,
-            expected_arrival_at=left_at + timedelta(minutes=base_eta_minutes * fog_factor),
+            visibility_m=visibility_m,
+            fog_level=fog_level,
+            expected_arrival_at=left_at + trip_duration(base_eta_minutes * fog_factor),
             updated_at=left_at,
         )
         self.trips.put_item(Item=_to_item(trip))

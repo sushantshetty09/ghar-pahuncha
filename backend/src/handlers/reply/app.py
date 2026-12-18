@@ -1,9 +1,10 @@
 """POST /groups/{groupId}/reply: "I'm home" or "Stopped, all good (n minutes)"."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
+from common.clock import trip_duration
 from common.http import HttpError, api_handler, authenticate, parse_body, path_param, public_trip, response
 from common.models import EscalationLevel, Reply, TripStatus
 
@@ -45,7 +46,7 @@ def handler(event, repo):
             last_reply=Reply.STOPPED_OK,
             last_reply_at=now,
             # a stop pushes the ETA back; a calm reply also resets any escalation
-            expected_arrival_at=max(trip.expected_arrival_at, now) + timedelta(minutes=minutes),
+            expected_arrival_at=max(trip.expected_arrival_at, now) + trip_duration(minutes),
             escalation_level=EscalationLevel.NONE,
             last_ping_at=None,
             now=now,

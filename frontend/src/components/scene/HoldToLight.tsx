@@ -18,6 +18,8 @@ interface HoldToLightProps {
   holdMs?: number;
   /** Button diameter in px. */
   size?: number;
+  /** id of on-screen text the confirm button should be described by (e.g. tonight's fog). */
+  confirmDescribedBy?: string;
 }
 
 /** A press shorter than this counts as a tap, which opens the confirm fallback. */
@@ -35,6 +37,7 @@ export default function HoldToLight({
   litLabel = "Lantern lit",
   holdMs = 1500,
   size = 148,
+  confirmDescribedBy,
 }: HoldToLightProps) {
   const reduce = useReducedMotion() ?? false;
   const progress = useMotionValue(0);
@@ -199,6 +202,7 @@ export default function HoldToLight({
             <button
               ref={confirmRef}
               type="button"
+              aria-describedby={confirmDescribedBy}
               onClick={ignite}
               className="rounded-full bg-lantern px-3 py-2 text-sm font-semibold text-night-950 outline-none focus-visible:ring-2 focus-visible:ring-window"
             >

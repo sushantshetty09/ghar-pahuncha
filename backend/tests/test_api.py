@@ -77,13 +77,86 @@ def test_reply_before_leaving_and_bad_input(api):
     assert api("get_group", path_params={"groupId": "nope"})[0] == 404
 
 
-def test_eta_uses_distance_and_fog():
-    from datetime import UTC, datetime
-
-    from common.eta import base_eta_minutes, fog_factor
+def test_base_eta_uses_distance():
+    from common.eta import base_eta_minutes
 
     assert base_eta_minutes(None, None, 12.9, 77.6) == 25
     assert base_eta_minutes(12.97, 77.59, 12.97, 77.59) == 5  # minimum
     assert 15 < base_eta_minutes(12.97, 77.59, 12.93, 77.68) < 40  # ~10 km across town
-    assert fog_factor(datetime(2026, 12, 18, 18, 0, tzinfo=UTC)) == 1.3  # 23:30 IST
-    assert fog_factor(datetime(2026, 12, 18, 8, 0, tzinfo=UTC)) == 1.1  # 13:30 IST
+
+
+def _leave(api, gid, joined):
+    return api("leave", "POST", {"groupId": gid}, {"memberId": joined["member"]["memberId"]}, joined["memberToken"])
+
+
+def _minutes(trip, field_a="leftAt", field_b="expectedArrivalAt"):
+    from datetime import datetime
+
+    return (datetime.fromisoformat(trip[field_b]) - datetime.fromisoformat(trip[field_a])).total_seconds() / 60
+
+
+def test_leave_stores_fog_and_stretches_the_eta(api, monkeypatch):
+    from common import fog
+
+    monkeypatch.setattr(
+        fog, "reading_from_forecast", lambda data, at: fog.FogReading(150, 1.85, fog.FogLevel.DENSE, "open-meteo")
+    )
+    monkeypatch.setattr(fog, "fetch_forecast", lambda lat, lng: {})
+    group = _party(api)
+    asha = _join(api, group["joinCode"], "Asha")
+    status, body = _leave(api, group["groupId"], asha)
+    trip = body["trip"]
+    assert status == 201
+    assert (trip["visibilityM"], trip["fogFactor"], trip["fogLevel"]) == (150, 1.85, "dense")
+    assert body["fog"]["source"] == "open-meteo"
+    assert abs(_minutes(trip) - trip["baseEtaMinutes"] * 1.85) < 1 / 60 + 0.01  # second precision
+
+
+def test_leave_works_when_the_weather_is_down(api):
+    group = _party(api)  # conftest makes every weather call fail
+    asha = _join(api, group["joinCode"], "Asha")
+    status, body = _leave(api, group["groupId"], asha)
+    assert status == 201 and body["trip"]["fogFactor"] == 1.0 and body["fog"]["source"] == "fallback"
+    assert body["trip"]["visibilityM"] is None
+
+
+def test_board_carries_fog_and_no_demo_flag_by_default(api):
+    group = _party(api)
+    status, board = api("get_group", path_params={"groupId": group["groupId"]})
+    assert status == 200
+    assert board["fog"] == {"visibilityM": None, "fogFactor": 1.0, "fogLevel": "clear", "source": "fallback"}
+    assert board["demo"] is False and "demoSettings" not in board
+
+
+def test_board_gives_each_member_their_clear_weather_ride(api):
+    group = _party(api)
+    _join(api, group["joinCode"], "Asha", 12.93, 77.68)  # ~10 km across town
+    _, board = api("get_group", path_params={"groupId": group["groupId"]})
+    member = board["members"][0]
+    assert 15 < member["baseEtaMinutes"] < 40
+    assert not {"homeLat", "homeLng", "tokenHash", "contactEmail"} & set(member)
+
+
+def test_demo_mode_override_and_time_scale(api, monkeypatch):
+    monkeypatch.setenv("DEMO_FOG_OVERRIDE", "dense")
+    monkeypatch.setenv("DEMO_TIME_SCALE", "20")
+    group = _party(api)
+    asha = _join(api, group["joinCode"], "Asha")
+    _, body = _leave(api, group["groupId"], asha)
+    trip = body["trip"]
+    assert trip["fogLevel"] == "dense" and body["fog"]["source"] == "override"
+    # base x 1.85, then 20x faster: a 25-min dense-fog ride lasts ~2.3 min.
+    assert abs(_minutes(trip) - trip["baseEtaMinutes"] * 1.85 / 20) < 0.02
+
+    _, stopped = api(
+        "reply", "POST", {"groupId": group["groupId"]}, {"memberId": asha["member"]["memberId"], "reply": "stopped_ok", "minutes": 20}, asha["memberToken"]
+    )
+    from datetime import datetime
+
+    pushed = (datetime.fromisoformat(stopped["trip"]["expectedArrivalAt"]) - datetime.fromisoformat(trip["expectedArrivalAt"])).total_seconds()
+    assert 59 <= pushed <= 61  # a 20-minute break is 1 minute of demo time
+
+    _, board = api("get_group", path_params={"groupId": group["groupId"]})
+    assert board["demo"] is True
+    assert board["demoSettings"] == {"fogOverride": "dense", "timeScale": 20.0}
+    assert board["fog"]["fogLevel"] == "dense"

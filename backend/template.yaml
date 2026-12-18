@@ -19,6 +19,16 @@ Parameters:
     Type: String
     Default: ""
     Description: Leave empty on AWS. For sam local + LocalStack use http://host.docker.internal:4566
+  DemoFogOverride:
+    Type: String
+    Default: ""
+    AllowedValues: ["", clear, haze, mist, fog, dense]
+    Description: DEMO ONLY. Forces this fog level instead of real weather. Leave empty in production.
+  DemoTimeScale:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[0-9]+(\\.[0-9]+)?$"
+    Description: DEMO ONLY. Divides every trip duration (20 makes a 25-min ride take 75 s). Leave empty in production.
 
 Globals:
   Function:
@@ -37,6 +47,8 @@ Globals:
         TRIPS_TABLE: !Ref TripsTable
         ALLOWED_ORIGIN: !Ref AllowedOrigin
         DYNAMODB_ENDPOINT: !Ref DynamoDbEndpoint
+        DEMO_FOG_OVERRIDE: !Ref DemoFogOverride
+        DEMO_TIME_SCALE: !Ref DemoTimeScale
 
 Resources:
   HttpApi:

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useReducedMotion } from "framer-motion";
 
 interface FogSceneProps {
   /** 0 = clear night, 1 = thick fog. */
   density?: number;
+  /** How long a density change takes to settle, in ms. */
+  transitionMs?: number;
   /** The scene itself (horizon, paths, lanterns). Foreground fog drifts in front of it. */
   children?: ReactNode;
   /** Controls and text drawn above all fog, so actions stay crisp. */
@@ -13,9 +15,10 @@ interface FogSceneProps {
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-export default function FogScene({ density = 0.5, children, hud, className = "" }: FogSceneProps) {
-  const d = clamp01(density);
+export default function FogScene({ density = 0.5, transitionMs = 2500, children, hud, className = "" }: FogSceneProps) {
   const reduce = useReducedMotion() ?? false;
+  // Fog rolls in and lifts gradually instead of snapping when the weather changes.
+  const d = useEased(clamp01(density), reduce ? 0 : transitionMs);
   // Foreground fog ramps up faster than linear: a light haze at 0.1, a real veil from ~0.6.
   const front = d ** 1.3;
 
@@ -43,6 +46,32 @@ export default function FogScene({ density = 0.5, children, hud, className = "" 
       {hud && <div className="pointer-events-none absolute inset-0 z-30">{hud}</div>}
     </div>
   );
+}
+
+/** Follows `target` with an ease-in-out over `ms` (immediately when ms is 0). */
+function useEased(target: number, ms: number): number {
+  const [value, setValue] = useState(target);
+  const valueRef = useRef(target);
+  useEffect(() => {
+    const from = valueRef.current;
+    if (ms <= 0 || Math.abs(target - from) < 0.002) {
+      valueRef.current = target;
+      setValue(target);
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const eased = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      valueRef.current = from + (target - from) * eased;
+      setValue(valueRef.current);
+      if (k < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, ms]);
+  return value;
 }
 
 /* ---- sky ------------------------------------------------------------- */

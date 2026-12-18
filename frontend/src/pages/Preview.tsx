@@ -127,7 +127,7 @@ export default function Preview() {
   );
 
   return (
-    <FogScene density={density} hud={hud}>
+    <FogScene density={density} transitionMs={300} hud={hud}>
       <div ref={stageRef} className="absolute inset-0">
         {/* the ground line of the houses sits exactly on the horizon */}
         <div ref={horizonRef} className="absolute inset-x-0" style={{ bottom: "calc(100% - var(--horizon))" }}>

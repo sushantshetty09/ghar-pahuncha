@@ -2,6 +2,20 @@
 
 export type TripStatus = "travelling" | "late" | "alert" | "stopped" | "home";
 export type Reply = "reached" | "stopped_ok";
+export type FogLevel = "clear" | "haze" | "mist" | "fog" | "dense";
+
+export interface FogInfo {
+  /** null when the weather couldn't be fetched. */
+  visibilityM: number | null;
+  fogFactor: number;
+  fogLevel: FogLevel;
+  source: "open-meteo" | "override" | "fallback";
+}
+
+export interface DemoSettings {
+  fogOverride: FogLevel | null;
+  timeScale: number;
+}
 
 export interface GroupInfo {
   groupId: string;
@@ -18,6 +32,8 @@ export interface MemberInfo {
   houseIndex: number;
   homeLabel: string;
   joinedAt: string;
+  /** Clear-weather ride from the party, in minutes. Only on the board. */
+  baseEtaMinutes?: number;
 }
 
 export interface TripInfo {
@@ -26,6 +42,8 @@ export interface TripInfo {
   leftAt: string;
   baseEtaMinutes: number;
   fogFactor: number;
+  visibilityM?: number | null;
+  fogLevel?: FogLevel | null;
   expectedArrivalAt: string;
   escalationLevel: 0 | 1 | 2;
   lastPingAt?: string | null;
@@ -38,7 +56,12 @@ export interface GroupState {
   group: GroupInfo;
   members: MemberInfo[];
   trips: TripInfo[];
+  /** Fog at the party right now. */
+  fog: FogInfo;
   serverTime: string;
+  /** Simulated fog and/or sped-up time, for recording demos. */
+  demo: boolean;
+  demoSettings?: DemoSettings;
 }
 
 export interface JoinResult {

@@ -13,7 +13,8 @@ import {
 } from "../components/scene";
 import FogMessage from "../components/ui/FogMessage";
 import { GlowButton, GlowLink } from "../components/ui/GlowButton";
-import { ApiError, getGroup, leave, reply, type GroupState, type TripInfo } from "../lib/api";
+import { ApiError, getGroup, leave, reply, type DemoSettings, type FogInfo, type GroupState, type TripInfo } from "../lib/api";
+import { DEFAULT_DENSITY, FOG_DENSITY, demoLabel, fogBadge, fogReason, formatVisibility } from "../lib/fog";
 import { loadSession } from "../lib/session";
 import { formatClock, tripProgress } from "../lib/time";
 
@@ -120,6 +121,9 @@ export default function Board() {
   const markArrived = useCallback((id: string) => setArrived((a) => (a.has(id) ? a : new Set(a).add(id))), []);
   const sizeScale = layout ? Math.min(1.3, Math.max(1, layout.width / 480)) : 1;
   const fatal = error?.kind === "http" && error.status === 404;
+  // Real fog at the party sets the scene. When everyone's home it thins a little, so the glow shows.
+  const realDensity = state ? FOG_DENSITY[state.fog.fogLevel] ?? DEFAULT_DENSITY : DEFAULT_DENSITY;
+  const fogDensity = allHome ? realDensity * 0.6 : realDensity;
 
   const hud = (
     <>
@@ -128,9 +132,11 @@ export default function Board() {
         <h1 className="mt-0.5 line-clamp-2 font-hand text-3xl leading-[0.95] text-lantern-soft md:text-5xl">
           {state?.group.name ?? " "}
         </h1>
+        {state?.demo && <DemoChip settings={state.demoSettings} />}
       </header>
 
       {state && <CodeChip code={state.group.joinCode} />}
+      {state && <FogBadge fog={state.fog} />}
 
       {/* status messages float in the field, below the horizon */}
       <div className="absolute inset-x-0 flex justify-center px-6" style={{ top: "calc(var(--horizon) + 9vh)" }}>
@@ -184,6 +190,8 @@ export default function Board() {
               groupId={groupId}
               credentials={me && session ? { memberId: me.memberId, memberToken: session.memberToken } : null}
               trip={myTrip}
+              fog={state.fog}
+              baseEtaMinutes={me?.baseEtaMinutes}
               allHome={allHome}
               joinCode={state.group.joinCode}
               onChange={refresh}
@@ -195,7 +203,7 @@ export default function Board() {
   );
 
   return (
-    <FogScene density={allHome ? 0.3 : 0.55} hud={hud}>
+    <FogScene density={fogDensity} hud={hud}>
       <div ref={stageRef} className="absolute inset-0">
         {/* the whole street glows when everyone is home */}
         <div
@@ -222,6 +230,31 @@ export default function Board() {
         )}
       </div>
     </FogScene>
+  );
+}
+
+/** Fog level and visibility at the party, under the moon. */
+function FogBadge({ fog }: { fog: FogInfo }) {
+  const unknown = fog.source === "fallback";
+  const spoken = unknown
+    ? "Fog at the party: weather unavailable."
+    : `Fog at the party: ${fog.fogLevel}${fog.visibilityM == null ? "" : `, visibility ${formatVisibility(fog.visibilityM).replace("~", "about ")}`}${fog.source === "override" ? ", simulated for the demo" : ""}.`;
+  return (
+    <p
+      aria-label={spoken}
+      className="absolute top-[calc(7vh+46px)] right-[calc(12%+18px)] translate-x-1/2 rounded-full border border-fog-strong/70 bg-night-950/40 px-2.5 py-0.5 text-[11px] whitespace-nowrap text-slate-200/80"
+    >
+      {unknown ? "weather unavailable" : fogBadge(fog)}
+    </p>
+  );
+}
+
+/** Honest label when the fog or the clock is simulated. */
+function DemoChip({ settings }: { settings: DemoSettings | undefined }) {
+  return (
+    <p className="mt-2 inline-block rounded-full border border-dashed border-lantern-soft/60 px-2 py-0.5 text-[10px] whitespace-nowrap text-lantern-soft/90 md:px-2.5 md:text-[11px]">
+      {demoLabel(settings)}
+    </p>
   );
 }
 
@@ -260,6 +293,8 @@ function MyActions({
   groupId,
   credentials,
   trip,
+  fog,
+  baseEtaMinutes,
   allHome,
   joinCode,
   onChange,
@@ -267,6 +302,8 @@ function MyActions({
   groupId: string;
   credentials: { memberId: string; memberToken: string } | null;
   trip: TripInfo | undefined;
+  fog: FogInfo;
+  baseEtaMinutes: number | undefined;
   allHome: boolean;
   joinCode: string;
   onChange: () => void;
@@ -316,13 +353,20 @@ function MyActions({
 
   // Not left yet (a finished trip from earlier counts as home, below).
   if (!trip) {
+    const reason = fogReason(fog, baseEtaMinutes, fog.source !== "fallback");
     return (
       <div className="flex flex-col items-center pb-1">
+        {reason && (
+          <p id="leave-fog-reason" className="mb-3 max-w-sm text-center text-sm leading-snug text-slate-200/85">
+            {reason}
+          </p>
+        )}
         <HoldToLight
           key={holdKey}
           size={120}
           label="Hold to leave"
           litLabel="Leaving…"
+          confirmDescribedBy={reason ? "leave-fog-reason" : undefined}
           onComplete={() => act(() => leave(groupId, credentials))}
         />
         <p className="mt-2 text-center text-xs text-slate-300/60">Hold your lantern when you head out. Your friends will see it set off.</p>
@@ -343,11 +387,18 @@ function MyActions({
   }
 
   const eta = formatClock(trip.expectedArrivalAt);
+  // The fog they left in explains their ETA (not tonight's latest reading).
+  const tripReason = trip.fogLevel
+    ? fogReason({ fogLevel: trip.fogLevel, visibilityM: trip.visibilityM ?? null, fogFactor: trip.fogFactor }, trip.baseEtaMinutes)
+    : null;
   return (
     <div className="pb-1">
       <p className="text-center font-hand text-3xl text-lantern-soft">
         {trip.status === "stopped" ? `Taking a break. Home by ~${eta}` : `Home by ~${eta}`}
       </p>
+      {tripReason && trip.status !== "stopped" && (
+        <p className="mx-auto mt-0.5 max-w-sm text-center text-xs leading-snug text-slate-300/75">{tripReason}</p>
+      )}
       {trip.status === "late" && <p className="text-center text-sm text-[#ffa25c]">Running a bit late. Tap below so no one worries.</p>}
       {trip.status === "alert" && <p className="text-center text-sm text-alert">Your friends are checking on you. Let them know you're okay.</p>}
       <div className="mt-4 flex flex-col gap-3">
