@@ -1,1 +1,109 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-hand: "Caveat", "Segoe Print", cursive;
+
+  /* night sky */
+  --color-night-950: #0b1020;
+  --color-night-900: #10162a;
+  --color-night-800: #141b33;
+  --color-silhouette: #060914;
+
+  /* lantern glow */
+  --color-lantern: #ffb547;
+  --color-lantern-soft: #ffd88a;
+  --color-window: #ffe9a8;
+
+  /* late / alert */
+  --color-cold: #7aa7ff;
+  --color-alert: #ff6b6b;
+
+  /* fog */
+  --color-fog: rgb(226 232 255 / 0.12);
+  --color-fog-strong: rgb(226 232 255 / 0.28);
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-night-950);
+    color: #e6e9f5;
+  }
+  body {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+/* ---- Fog scene ---------------------------------------------------- */
+
+.fog-sky {
+  background:
+    radial-gradient(60% 40% at 82% 4%, rgb(255 233 168 / 0.07), transparent 70%),
+    linear-gradient(
+      to bottom,
+      var(--color-night-800) 0%,
+      var(--color-night-900) 45%,
+      var(--color-night-950) 100%
+    );
+}
+
+/* Each layer is twice the viewport width and drifts sideways on the GPU. */
+.fog-layer {
+  position: absolute;
+  left: 0;
+  width: 200%;
+  pointer-events: none;
+  will-change: transform;
+  animation: fog-drift var(--fog-speed) ease-in-out infinite alternate;
+  transition: opacity 0.6s ease;
+}
+
+.fog-layer--far {
+  top: 8%;
+  height: 50%;
+  --fog-speed: 110s;
+  background:
+    radial-gradient(22% 40% at 12% 50%, rgb(226 232 255 / 0.16), transparent 70%),
+    radial-gradient(20% 35% at 40% 40%, rgb(226 232 255 / 0.12), transparent 70%),
+    radial-gradient(24% 45% at 68% 55%, rgb(226 232 255 / 0.15), transparent 70%),
+    radial-gradient(18% 35% at 92% 45%, rgb(226 232 255 / 0.12), transparent 70%);
+}
+
+.fog-layer--mid {
+  top: 34%;
+  height: 46%;
+  --fog-speed: 70s;
+  animation-direction: alternate-reverse;
+  background:
+    radial-gradient(26% 45% at 20% 55%, rgb(226 232 255 / 0.18), transparent 70%),
+    radial-gradient(22% 40% at 52% 45%, rgb(226 232 255 / 0.14), transparent 70%),
+    radial-gradient(26% 50% at 82% 55%, rgb(226 232 255 / 0.18), transparent 70%);
+}
+
+.fog-layer--near {
+  bottom: -12%;
+  height: 46%;
+  --fog-speed: 42s;
+  background:
+    radial-gradient(30% 55% at 15% 60%, rgb(226 232 255 / 0.26), transparent 72%),
+    radial-gradient(28% 50% at 48% 70%, rgb(226 232 255 / 0.22), transparent 72%),
+    radial-gradient(30% 55% at 80% 60%, rgb(226 232 255 / 0.26), transparent 72%);
+}
+
+@keyframes fog-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fog-layer {
+    animation: none;
+  }
+}
