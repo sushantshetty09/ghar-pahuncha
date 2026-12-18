@@ -18,6 +18,7 @@ export default function Join() {
   const [code, setCode] = useState(cleanCode(params.get("code") ?? ""));
   const [name, setName] = useState("");
   const [area, setArea] = useState<Area | null>(null);
+  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field: "code" | "form"; message: string } | null>(null);
   const ready = code.length === 6 && name.trim() && area;
@@ -34,6 +35,7 @@ export default function Join() {
         homeLabel: area.label,
         homeLat: area.lat,
         homeLng: area.lng,
+        ...(email.trim() ? { contactEmail: email.trim() } : {}),
       });
       saveSession({ groupId: res.groupId, memberId: res.member.memberId, memberToken: res.memberToken });
       navigate(`/g/${res.groupId}`);
@@ -42,6 +44,8 @@ export default function Join() {
         setError({ field: "code", message: "No party with that code. Check the letters?" });
       } else if (err instanceof ApiError && err.code === "party_full") {
         setError({ field: "form", message: "This party already has six lanterns on the street." });
+      } else if (err instanceof ApiError && err.code === "invalid_request" && email.trim()) {
+        setError({ field: "form", message: "That email doesn't look right. Fix it, or leave it empty." });
       } else if (err instanceof ApiError && err.kind === "network") {
         setError({ field: "form", message: "The fog is too thick to reach the server. Try again in a moment." });
       } else {
@@ -89,6 +93,17 @@ export default function Join() {
           value={area}
           onChange={setArea}
           hint="Only your area, never your live location. It's how we guess your way home."
+        />
+        <NoteInput
+          label="Email (optional)"
+          placeholder="you@example.com"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          maxLength={254}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          hint="Only if you're running late, or a friend is. You'll confirm it once."
         />
         {error?.field === "form" && (
           <p role="alert" className="text-sm text-alert">

@@ -164,6 +164,34 @@ $env:DEMO_FOG_OVERRIDE="dense"; $env:DEMO_TIME_SCALE="20"; scripts\dev-api-fast.
 backend\.venv\Scripts\python backend\scenario_escalation.py
 ```
 
+## Notifications
+
+Every nudge and alert from the checker goes through one notifier (`backend/src/common/notify.py`). Each
+channel is tried on its own, so a failing channel never blocks the others or the checker.
+
+| Channel | Nudge goes to | Alert goes to |
+|---|---|---|
+| In-app (the board, always on, the source of truth) | the member | everyone |
+| Browser notification | the member | everyone else |
+| Email via Amazon SNS (if they gave an email) | the member | everyone else |
+
+- **One notification per member per escalation level.** The level is claimed in the same conditional write
+  as the decision, so repeat checks or races can't send twice. A second nudge from the agent still shows on
+  the board but isn't sent again.
+- **Alerts say** who, how long since they left, the fog, and the last known status. Never a location:
+  Lit Home doesn't have one.
+- **Browser:** after you join, the board asks "Let Lit Home tap your shoulder if a friend is late?". When a
+  poll brings a new nudge for you or a new alert about a friend, a small service worker (`frontend/public/sw.js`,
+  notifications only, no caching) shows it, even with the tab in the background. Clicking it opens the
+  party. Seen notifications are remembered in localStorage, so other tabs and later polls don't repeat them.
+  Limits: the board has to be open somewhere (there's no Web Push yet), and browsers poll background tabs less
+  often, about once a minute after 5 minutes.
+- **Email:** one SNS topic per party, created when the first member gives an email. Each subscription filters
+  on the member's id, and each publish lists who it's for. **SNS emails each person once to confirm the
+  subscription; nothing reaches them until they click that link.** Set `SnsEnabled` (default `true`) and,
+  optionally, `AppUrl` for the party link. Locally `SNS_ENABLED` is off and the fast runner prints
+  `would email ...` instead.
+
 ## Demo mode (for recordings only)
 
 Real nights don't always have fog, and real rides take half an hour. Two environment variables fake both.

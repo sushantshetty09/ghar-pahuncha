@@ -107,7 +107,7 @@ def authenticate(event: dict[str, Any], repo: Repository, group_id: str, member_
 
 
 def public_group(group) -> dict[str, Any]:
-    return group.model_dump(mode="json", by_alias=True, exclude={"party_lat", "party_lng"})
+    return group.model_dump(mode="json", by_alias=True, exclude={"party_lat", "party_lng", "topic_arn"})
 
 
 def public_member(member: Member) -> dict[str, Any]:

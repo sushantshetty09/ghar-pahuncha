@@ -30,8 +30,10 @@ export interface Decision {
 
 export interface TripEvent {
   kind: "late" | "wait" | "nudge" | "alert" | "stopped" | "reached";
+  id?: string;
   at: string;
   message: string;
+  detail?: string;
   decidedBy?: DecidedBy | null;
 }
 
@@ -160,6 +162,7 @@ export function joinGroup(input: {
   homeLabel: string;
   homeLat: number;
   homeLng: number;
+  contactEmail?: string;
 }): Promise<JoinResult> {
   return request<JoinResult>("POST", "/groups/join", input);
 }

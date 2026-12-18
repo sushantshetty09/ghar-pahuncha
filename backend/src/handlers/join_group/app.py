@@ -1,9 +1,15 @@
 """POST /groups/join: join a party by code. Returns the member's secret token once."""
 
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
 
 from common.db import MAX_HOUSES, GroupFull
+from common.notify import subscribe_member_email
 from common.http import HttpError, api_handler, new_token, parse_body, public_member, response
+
+
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
 class JoinRequest(BaseModel):
@@ -12,7 +18,18 @@ class JoinRequest(BaseModel):
     homeLabel: str = Field(min_length=1, max_length=60)
     homeLat: float = Field(ge=-90, le=90)
     homeLng: float = Field(ge=-180, le=180)
-    contactEmail: str | None = None
+    #: Optional. Used only to email you if you're late, or if a friend is.
+    contactEmail: str | None = Field(default=None, max_length=254)
+
+    @field_validator("contactEmail", mode="before")
+    @classmethod
+    def _email(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        value = str(value).strip()
+        if not EMAIL.fullmatch(value):
+            raise ValueError("doesn't look like an email address")
+        return value
 
 
 @api_handler
@@ -35,6 +52,9 @@ def handler(event, repo):
         )
     except GroupFull as err:
         raise HttpError(409, "party_full", f"This party already has {MAX_HOUSES} lanterns") from err
+    if member.contact_email:
+        # Never fails the join: worst case they only get in-app and browser notifications.
+        subscribe_member_email(repo, group, member)
     return response(
         201,
         {"groupId": group.group_id, "memberToken": token, "member": public_member(member)},

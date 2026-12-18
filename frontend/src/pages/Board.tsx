@@ -16,6 +16,15 @@ import { GlowButton, GlowLink } from "../components/ui/GlowButton";
 import { ApiError, getGroup, leave, reply, type DemoSettings, type FogInfo, type GroupState, type TripInfo } from "../lib/api";
 import { DECIDED_BY_TAG, currentDecision, decisionNote, formatDuration, lastKnown, storyMinutes } from "../lib/decisions";
 import { DEFAULT_DENSITY, FOG_DENSITY, demoLabel, fogBadge, fogReason, formatVisibility } from "../lib/fog";
+import {
+  askPermission,
+  claimUnseen,
+  currentPermission,
+  dismissPrompt,
+  notificationsFor,
+  promptDismissed,
+  showNotification,
+} from "../lib/notifications";
 import { loadSession } from "../lib/session";
 import { formatClock, tripProgress } from "../lib/time";
 
@@ -56,6 +65,23 @@ function useGroup(groupId: string) {
   return { state, error, clockOffset, refresh };
 }
 
+/** Raises a browser notification when a poll brings a new nudge for me or a new group alert. */
+function useNotifications(state: GroupState | null, myId: string | undefined) {
+  const primed = useRef(false);
+  useEffect(() => {
+    if (!state) return;
+    const keys = notificationsFor(state, myId);
+    // What's already there when the board opens is history, not news.
+    if (!primed.current) {
+      primed.current = true;
+      claimUnseen(keys.map((k) => k.key));
+      return;
+    }
+    const fresh = new Set(claimUnseen(keys.map((k) => k.key)));
+    for (const n of keys) if (fresh.has(n.key)) void showNotification(n);
+  }, [state, myId]);
+}
+
 /** Server-aligned "now", ticking every few seconds so progress and ETAs move between polls. */
 function useNow(offset: number, everyMs = 5000) {
   const [now, setNow] = useState(() => Date.now() + offset);
@@ -78,6 +104,7 @@ export default function Board() {
   const trips = useMemo(() => new Map((state?.trips ?? []).map((t) => [t.memberId, t])), [state]);
   const me = session?.groupId === groupId ? members.find((m) => m.memberId === session.memberId) : undefined;
   const myTrip = me ? trips.get(me.memberId) : undefined;
+  useNotifications(state, me?.memberId);
   const statusOf = (memberId: string): LanternStatus => trips.get(memberId)?.status ?? "idle";
   const allHome = members.length > 0 && members.every((m) => statusOf(m.memberId) === "home");
 
@@ -215,6 +242,7 @@ export default function Board() {
               ))}
             </div>
           )}
+          {me && <NotifyPrompt />}
           {state && (
             <MyActions
               groupId={groupId}
@@ -260,6 +288,33 @@ export default function Board() {
         )}
       </div>
     </FogScene>
+  );
+}
+
+/** Asks, in the scene's voice, whether Lit Home may notify you. Only once, only for members. */
+function NotifyPrompt() {
+  const [permission, setPermission] = useState(currentPermission);
+  const [hidden, setHidden] = useState(promptDismissed);
+  if (hidden || permission !== "default") return null;
+  return (
+    <div className="mb-4 flex flex-col items-center gap-2 text-center" role="group" aria-label="Notifications">
+      <p className="font-hand text-2xl leading-tight text-lantern-soft">Let Lit Home tap your shoulder if a friend is late?</p>
+      <div className="flex items-center gap-3">
+        <GlowButton variant="secondary" className="!px-5 !py-2 !text-xl" onClick={async () => setPermission(await askPermission())}>
+          Yes, tap me
+        </GlowButton>
+        <GlowButton
+          variant="quiet"
+          className="!text-base"
+          onClick={() => {
+            dismissPrompt();
+            setHidden(true);
+          }}
+        >
+          Not now
+        </GlowButton>
+      </div>
+    </div>
   );
 }
 

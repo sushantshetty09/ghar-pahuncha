@@ -154,7 +154,8 @@ def checker_loop(interval: float) -> None:
                 print(
                     f"[checker {stamp}] {d['name']}: candidate {d['candidate']}{floor} -> {d['action']} "
                     f"by {d['decidedBy']} via {d['path']}\n    reason: {d['reason']}"
-                    + (f"\n    message: {d['message']}" if d["message"] else ""),
+                    + (f"\n    message: {d['message']}" if d["message"] else "")
+                    + (f"\n    notified: {d['notified']}" if d.get("notified") else ""),
                     flush=True,
                 )
         except Exception as err:  # noqa: BLE001 - keep the loop alive
@@ -172,6 +173,11 @@ def main() -> None:
     parser.add_argument("--no-checker", action="store_true", help="don't run the overdue checker loop")
     args = parser.parse_args()
     from_env_file = load_dotenv(ROOT / ".env")
+    import logging
+
+    notify_log = logging.StreamHandler(sys.stdout)
+    notify_log.setFormatter(logging.Formatter("[notify] %(message)s"))
+    logging.getLogger("lithome.notify").addHandler(notify_log)
 
     os.environ.setdefault("AWS_REGION", "ap-south-1")
     os.environ.setdefault("AWS_DEFAULT_REGION", os.environ["AWS_REGION"])
@@ -225,6 +231,9 @@ def main() -> None:
         interval = 1.0 if time_scale() >= 5 else 5.0
         threading.Thread(target=checker_loop, args=(interval,), daemon=True, name="checker").start()
         print(f"  checker: every {interval:g}s  agent: {describe_agent()}", flush=True)
+    from common.notify import sns_enabled
+
+    print(f"  email: {'SNS' if sns_enabled() else 'off (logs who would be emailed)'}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

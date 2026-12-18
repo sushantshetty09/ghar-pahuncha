@@ -24,6 +24,7 @@ from common.escalation import (
     make_decision,
     template_decision,
 )
+from common.notify import LEVEL, Notifier, alert_facts, compose, default_notifier
 from common.models import MAX_TRIP_EVENTS, DecisionAction, EscalationLevel, Trip, TripEvent, TripStatus
 
 log = logging.getLogger("lithome.checker")
@@ -76,7 +77,15 @@ def _decide(repo, trip: Trip, candidate: Candidate, name: str, now: datetime, as
     return make_decision(action, reason, message, decided_by, now, candidate, trip.fog_level), path
 
 
-def check_trip(repo: Repository, trip: Trip, now: datetime, *, ask_agent: bool = True, decide_fn=decide) -> dict | None:
+def check_trip(
+    repo: Repository,
+    trip: Trip,
+    now: datetime,
+    *,
+    ask_agent: bool = True,
+    decide_fn=decide,
+    notifier: Notifier | None = None,
+) -> dict | None:
     evaluation = evaluate(trip, now)
     if evaluation.nothing:
         return None
@@ -101,18 +110,26 @@ def check_trip(repo: Repository, trip: Trip, now: datetime, *, ask_agent: bool =
             return {"memberId": trip.member_id, "name": name, "action": "late", "path": "rules"}
 
         decision, path = _decide(repo, trip, candidate, name, now, ask_agent, decide_fn)
+        kind = EVENT_KIND[decision.action]
+        # One notification per member per escalation level: claimed in this same conditional
+        # write, sent only once the write has won.
+        send = kind in LEVEL and LEVEL[kind] not in trip.notified_levels
+        detail = alert_facts(member, trip, now) if kind == "alert" and member else ""
         changes: dict[str, Any] = {
             "last_decision": decision,
             "events": _events(
-                trip, TripEvent(kind=EVENT_KIND[decision.action], at=now, message=decision.message, decided_by=decision.decided_by)
+                trip,
+                TripEvent(kind=kind, at=now, message=decision.message, detail=detail, decided_by=decision.decided_by),
             ),
         }
+        if send:
+            changes["notified_levels"] = sorted({*trip.notified_levels, LEVEL[kind]})
         if decision.action is DecisionAction.NUDGE:
             changes.update(escalation_level=max(trip.escalation_level, EscalationLevel.PINGED_MEMBER), last_ping_at=now)
         elif decision.action is DecisionAction.ALERT_GROUP:
             changes.update(escalation_level=EscalationLevel.GROUP_ALERTED, status=TripStatus.ALERT)
 
-        repo.update_trip(
+        written = repo.update_trip(
             trip.group_id, trip.member_id, if_status=trip.status, if_updated_at=trip.updated_at, now=now, **changes
         )
     except StatusConflict:
@@ -120,6 +137,7 @@ def check_trip(repo: Repository, trip: Trip, now: datetime, *, ask_agent: bool =
         log.info("trip %s/%s changed while checking; skipped", trip.group_id, trip.member_id)
         return {"memberId": trip.member_id, "name": name, "action": "skipped", "path": "conflict"}
 
+    notified = _notify(repo, notifier, kind, member, trip, decision.message, now) if send and member else {}
     log.info(
         "trip %s/%s: candidate=%s%s -> %s by %s via %s | %s",
         trip.group_id,
@@ -141,7 +159,22 @@ def check_trip(repo: Repository, trip: Trip, now: datetime, *, ask_agent: bool =
         "path": path,
         "reason": decision.reason,
         "message": decision.message,
+        "notified": notified,
+        "eventId": written.events[-1].id,
     }
+
+
+def _notify(repo, notifier, kind, member, trip, message, now) -> dict[str, str]:
+    """Hand the nudge or alert to every channel. Never raises: the decision is already stored."""
+    try:
+        group = repo.get_group(trip.group_id)
+        if group is None:
+            return {}
+        note = compose(kind, group, member, trip, message, repo.list_members(trip.group_id), now)
+        return (notifier or default_notifier()).notify(note)
+    except Exception:  # noqa: BLE001
+        log.exception("notifying about %s/%s failed", trip.group_id, trip.member_id)
+        return {"error": "notifier failed"}
 
 
 def run_checks(
@@ -150,13 +183,14 @@ def run_checks(
     *,
     remaining_ms: Callable[[], int] | None = None,
     decide_fn=decide,
+    notifier: Notifier | None = None,
 ) -> list[dict]:
     now = now or datetime.now(UTC)
     results = []
     for trip in repo.query_overdue_trips(now):
         ask_agent = remaining_ms is None or remaining_ms() > AGENT_BUDGET_MS
         try:
-            result = check_trip(repo, trip, now, ask_agent=ask_agent, decide_fn=decide_fn)
+            result = check_trip(repo, trip, now, ask_agent=ask_agent, decide_fn=decide_fn, notifier=notifier)
         except Exception:  # noqa: BLE001 - one bad trip mustn't stop the others being checked
             log.exception("trip %s/%s: check failed", trip.group_id, trip.member_id)
             continue

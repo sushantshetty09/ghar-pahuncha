@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer
 from pydantic.alias_generators import to_camel
@@ -78,6 +79,8 @@ class Group(_Model):
     party_lat: Latitude | None = None
     party_lng: Longitude | None = None
     party_label: str | None = Field(default=None, max_length=80)
+    #: SNS topic for this party's emails, created when the first member gives an email.
+    topic_arn: str | None = None
 
 
 class Member(_Model):
@@ -122,9 +125,13 @@ class Decision(_Model):
 class TripEvent(_Model):
     """Something that happened to a trip: it went late, a nudge, a wait, a group alert, a reply."""
 
+    #: Stable id, so clients can tell new events from ones they've seen.
+    id: str = Field(default_factory=lambda: uuid4().hex[:12])
     kind: Literal["late", "wait", "nudge", "alert", "stopped", "reached"]
     at: UtcDatetime
     message: str = ""
+    #: Facts that go with an alert: who, how long since they left, fog, last known status.
+    detail: str = ""
     decided_by: DecidedBy | None = None
 
 
@@ -148,5 +155,7 @@ class Trip(_Model):
     last_reply_at: UtcDatetime | None = None
     last_reply: Reply | None = None
     last_decision: Decision | None = None
+    #: Escalation levels already sent out (1 nudge, 2 group alert): one notification per level.
+    notified_levels: list[int] = Field(default_factory=list)
     events: list[TripEvent] = Field(default_factory=list)
     updated_at: UtcDatetime

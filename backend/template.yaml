@@ -25,6 +25,15 @@ Parameters:
     Type: String
     Default: ""
     Description: Leave empty on AWS. For sam local + LocalStack use http://host.docker.internal:4566
+  SnsEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Email nudges and alerts through SNS (one topic per party). People confirm the SNS email once.
+  AppUrl:
+    Type: String
+    Default: ""
+    Description: Frontend URL (e.g. the Amplify URL), used for the party link in emails. Optional.
   DemoFogOverride:
     Type: String
     Default: ""
@@ -53,6 +62,9 @@ Globals:
         TRIPS_TABLE: !Ref TripsTable
         ALLOWED_ORIGIN: !Ref AllowedOrigin
         DYNAMODB_ENDPOINT: !Ref DynamoDbEndpoint
+        SNS_ENABLED: !Ref SnsEnabled
+        SNS_TOPIC_PREFIX: !Ref AWS::StackName
+        APP_URL: !Ref AppUrl
         DEMO_FOG_OVERRIDE: !Ref DemoFogOverride
         DEMO_TIME_SCALE: !Ref DemoTimeScale
 
@@ -103,6 +115,10 @@ Resources:
     Properties:
       Handler: handlers/join_group/app.handler
       Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [sns:CreateTopic, sns:TagResource, sns:Subscribe]
+              Resource: !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${AWS::StackName}-*
         - DynamoDBCrudPolicy:
             TableName: !Ref GroupsTable
         - DynamoDBCrudPolicy:
@@ -191,6 +207,10 @@ Resources:
             TableName: !Ref TripsTable
         - DynamoDBReadPolicy:
             TableName: !Ref GroupsTable
+        - Statement:
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${AWS::StackName}-*
       Events:
         EveryMinute:
           Type: ScheduleV2

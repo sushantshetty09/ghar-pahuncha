@@ -7,7 +7,10 @@ import Join from "./pages/Join";
 import Landing from "./pages/Landing";
 import Preview from "./pages/Preview";
 import Start from "./pages/Start";
+import { registerNotificationWorker } from "./lib/notifications";
 import "./index.css";
+
+registerNotificationWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

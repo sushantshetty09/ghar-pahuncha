@@ -191,6 +191,24 @@ class Repository:
             return None
         return Group.model_validate(_from_item(item))
 
+    def set_group_topic(self, group_id: str, topic_arn: str) -> str:
+        """Store the party's SNS topic once. Returns the stored ARN (an earlier one wins a race)."""
+        try:
+            self.groups.update_item(
+                Key={"groupId": group_id},
+                UpdateExpression="SET topicArn = :arn",
+                ConditionExpression="attribute_exists(joinCode) AND attribute_not_exists(topicArn)",
+                ExpressionAttributeValues={":arn": topic_arn},
+            )
+            return topic_arn
+        except ClientError as err:
+            if err.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        group = self.get_group(group_id)
+        if group is None:
+            raise GroupNotFound(group_id)
+        return group.topic_arn or topic_arn
+
     def get_group_by_code(self, join_code: str) -> Group | None:
         code = normalize_join_code(join_code)
         if not is_valid_join_code(code):
