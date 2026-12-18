@@ -15,6 +15,10 @@ Parameters:
     Type: String
     Default: "*"
     Description: Frontend origin allowed by CORS (e.g. the Amplify URL)
+  DynamoDbEndpoint:
+    Type: String
+    Default: ""
+    Description: Leave empty on AWS. For sam local + LocalStack use http://host.docker.internal:4566
 
 Globals:
   Function:
@@ -32,6 +36,7 @@ Globals:
         MEMBERS_TABLE: !Ref MembersTable
         TRIPS_TABLE: !Ref TripsTable
         ALLOWED_ORIGIN: !Ref AllowedOrigin
+        DYNAMODB_ENDPOINT: !Ref DynamoDbEndpoint
 
 Resources:
   HttpApi:

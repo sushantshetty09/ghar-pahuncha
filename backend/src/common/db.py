@@ -34,6 +34,16 @@ _CODE_LOCK_PREFIX = "joincode#"
 _MAX_CODE_ATTEMPTS = 8
 _TRIP_KEYS = {"group_id", "member_id"}
 
+#: One house per member on the horizon.
+MAX_HOUSES = 6
+# Houses are claimed with an item in the members table, keyed groupId + "HOUSE#<n>", written
+# in the same transaction as the member. The condition on it makes the claim atomic.
+_HOUSE_CLAIM_PREFIX = "HOUSE#"
+
+
+def _is_claim_item(item: dict[str, Any]) -> bool:
+    return str(item.get("memberId", "")).startswith(_HOUSE_CLAIM_PREFIX)
+
 
 class GroupNotFound(LookupError):
     pass
@@ -48,6 +58,10 @@ class TripNotFound(LookupError):
 
 
 class HouseTaken(ValueError):
+    pass
+
+
+class GroupFull(RuntimeError):
     pass
 
 
@@ -103,10 +117,19 @@ class Repository:
         endpoint_url: str | None = None,
         region: str | None = None,
     ) -> None:
+        endpoint_url = endpoint_url or os.environ.get("DYNAMODB_ENDPOINT") or None
+        local_creds = {}
+        if endpoint_url:
+            # LocalStack / DynamoDB Local accept any credentials, but boto3 still needs some.
+            local_creds = {
+                "aws_access_key_id": os.environ.get("AWS_ACCESS_KEY_ID") or "local",
+                "aws_secret_access_key": os.environ.get("AWS_SECRET_ACCESS_KEY") or "local",
+            }
         resource = boto3.resource(
             "dynamodb",
-            endpoint_url=endpoint_url or os.environ.get("DYNAMODB_ENDPOINT") or None,
-            region_name=region or os.environ.get("AWS_REGION") or None,
+            endpoint_url=endpoint_url,
+            region_name=region or os.environ.get("AWS_REGION") or "ap-south-1",
+            **local_creds,
         )
         # The resource's client converts plain Python values to DynamoDB types for us.
         self._client = resource.meta.client
@@ -174,45 +197,82 @@ class Repository:
         group_id: str,
         *,
         display_name: str,
-        house_index: int,
         home_label: str,
         home_lat: float,
         home_lng: float,
+        house_index: int | None = None,
         contact_email: str | None = None,
         token_hash: str | None = None,
         now: datetime | None = None,
     ) -> Member:
+        """Add a member and atomically claim a house for them.
+
+        With ``house_index`` the member gets exactly that house or HouseTaken is raised.
+        Without it they get the lowest free house, or GroupFull once all are claimed. Two
+        joins racing for the same house can never both win it.
+        """
         if self.get_group(group_id) is None:
             raise GroupNotFound(group_id)
-        member = Member(
-            group_id=group_id,
-            member_id=uuid.uuid4().hex,
-            display_name=display_name,
-            house_index=house_index,
-            home_label=home_label,
-            home_lat=home_lat,
-            home_lng=home_lng,
-            contact_email=contact_email,
-            token_hash=token_hash,
-            joined_at=now or _now(),
-        )
-        # Read-then-write: two people picking the same house at the same instant could
-        # both succeed. Fine for a party-sized group.
-        if any(m.house_index == house_index for m in self.list_members(group_id)):
+        if house_index is not None:
+            candidates = [house_index]
+        else:
+            # The read only decides which house to try first; the claim condition decides.
+            seen = {m.house_index for m in self.list_members(group_id)}
+            candidates = [i for i in range(MAX_HOUSES) if i not in seen]
+            candidates += [i for i in range(MAX_HOUSES) if i in seen]
+
+        member_id = uuid.uuid4().hex
+        for index in candidates:
+            member = Member(
+                group_id=group_id,
+                member_id=member_id,
+                display_name=display_name,
+                house_index=index,
+                home_label=home_label,
+                home_lat=home_lat,
+                home_lng=home_lng,
+                contact_email=contact_email,
+                token_hash=token_hash,
+                joined_at=now or _now(),
+            )
+            claim = {
+                "groupId": group_id,
+                "memberId": f"{_HOUSE_CLAIM_PREFIX}{index}",
+                "claimedBy": member_id,
+            }
+            try:
+                self._client.transact_write_items(
+                    TransactItems=[
+                        self._put_if_absent(self.members.name, claim, "memberId"),
+                        self._put_if_absent(self.members.name, _to_item(member), "memberId"),
+                    ]
+                )
+                return member
+            except ClientError as err:
+                reasons = err.response.get("CancellationReasons", [])
+                claim_lost = (
+                    err.response["Error"]["Code"] == "TransactionCanceledException"
+                    and reasons
+                    and reasons[0].get("Code") == "ConditionalCheckFailed"
+                )
+                if not claim_lost:
+                    raise
+                # Someone else holds this house: try the next one.
+        if house_index is not None:
             raise HouseTaken(f"house {house_index} is already taken")
-        self.members.put_item(
-            Item=_to_item(member), ConditionExpression="attribute_not_exists(memberId)"
-        )
-        return member
+        raise GroupFull(f"all {MAX_HOUSES} houses are taken")
 
     def get_member(self, group_id: str, member_id: str) -> Member | None:
+        if member_id.startswith(_HOUSE_CLAIM_PREFIX):
+            return None
         item = self.members.get_item(Key={"groupId": group_id, "memberId": member_id}).get("Item")
         return Member.model_validate(_from_item(item)) if item else None
 
     def list_members(self, group_id: str) -> list[Member]:
         items = self._query_all(self.members, KeyConditionExpression=Key("groupId").eq(group_id))
         return sorted(
-            (Member.model_validate(_from_item(i)) for i in items), key=lambda m: m.house_index
+            (Member.model_validate(_from_item(i)) for i in items if not _is_claim_item(i)),
+            key=lambda m: m.house_index,
         )
 
     # ---- trips ----------------------------------------------------------

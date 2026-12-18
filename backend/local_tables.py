@@ -42,3 +42,24 @@ def create_tables_from_template(client: Any, existing_ok: bool = False) -> list[
         client.create_table(**kwargs)
         created.append(name)
     return created
+
+
+if __name__ == "__main__":
+    # Create the tables in LocalStack / DynamoDB Local, e.g. before `sam local start-api`.
+    import argparse
+    import os
+
+    import boto3
+
+    parser = argparse.ArgumentParser(description="Create template.yaml's DynamoDB tables locally")
+    parser.add_argument("--endpoint", default=os.environ.get("DYNAMODB_ENDPOINT", "http://localhost:4566"))
+    args = parser.parse_args()
+    client = boto3.client(
+        "dynamodb",
+        endpoint_url=args.endpoint,
+        region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "local"),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "local"),
+    )
+    created = create_tables_from_template(client, existing_ok=True)
+    print(f"Created: {', '.join(created)}" if created else "Tables already exist")

@@ -66,7 +66,7 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:3001" : "")).replace(/\/+$/, "");
+const BASE = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:3000" : "")).replace(/\/+$/, "");
 const TIMEOUT_MS = 12_000;
 
 async function request<T>(method: "GET" | "POST", path: string, body?: unknown, token?: string): Promise<T> {

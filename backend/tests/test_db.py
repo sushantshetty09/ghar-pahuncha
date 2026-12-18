@@ -237,3 +237,59 @@ def test_overdue_query_excludes_trip_due_exactly_now(repo):
 
     assert repo.query_overdue_trips(NOW) == []
     assert len(repo.query_overdue_trips(NOW + timedelta(seconds=1))) == 1
+
+
+# ---- house claims -----------------------------------------------------------
+
+
+def _join_without_house(repo, group_id, name):
+    return repo.add_member(group_id, display_name=name, home_label="Jayanagar", home_lat=12.93, home_lng=77.58)
+
+
+def test_racing_joins_get_different_houses(repo, monkeypatch):
+    """Both joins read the members list before either writes, so both try house 0 first."""
+    group = repo.create_group("Winter party")
+    monkeypatch.setattr(repo, "list_members", lambda group_id: [])  # the stale read each racer sees
+
+    first = _join_without_house(repo, group.group_id, "Asha")
+    second = _join_without_house(repo, group.group_id, "Kabir")
+
+    assert first.house_index == 0
+    assert second.house_index == 1
+    monkeypatch.undo()
+    assert [m.display_name for m in repo.list_members(group.group_id)] == ["Asha", "Kabir"]
+
+
+def test_concurrent_joins_never_share_a_house(repo):
+    import threading
+
+    group = repo.create_group("Winter party")
+    barrier = threading.Barrier(6)
+    results, errors = [], []
+
+    def join(i):
+        barrier.wait()  # start all six at once
+        try:
+            results.append(_join_without_house(repo, group.group_id, f"Friend {i}").house_index)
+        except Exception as err:  # noqa: BLE001
+            errors.append(err)
+
+    threads = [threading.Thread(target=join, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    assert sorted(results) == [0, 1, 2, 3, 4, 5]
+
+
+def test_seventh_member_finds_the_street_full(repo):
+    group = repo.create_group("Winter party")
+    for i in range(6):
+        _join_without_house(repo, group.group_id, f"Friend {i}")
+    with pytest.raises(db.GroupFull):
+        _join_without_house(repo, group.group_id, "One too many")
+    # claim items are bookkeeping, never members
+    assert len(repo.list_members(group.group_id)) == 6
+    assert repo.get_member(group.group_id, "HOUSE#0") is None

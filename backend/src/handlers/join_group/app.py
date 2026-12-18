@@ -2,10 +2,8 @@
 
 from pydantic import BaseModel, Field
 
-from common.db import HouseTaken
+from common.db import MAX_HOUSES, GroupFull
 from common.http import HttpError, api_handler, new_token, parse_body, public_member, response
-
-MAX_MEMBERS = 6  # one house per member on the horizon
 
 
 class JoinRequest(BaseModel):
@@ -24,27 +22,20 @@ def handler(event, repo):
     if group is None:
         raise HttpError(404, "unknown_code", "No party with that code")
 
-    for _ in range(3):  # retry if someone grabbed the same house at the same moment
-        taken = {m.house_index for m in repo.list_members(group.group_id)}
-        free = [i for i in range(MAX_MEMBERS) if i not in taken]
-        if not free:
-            raise HttpError(409, "party_full", f"This party already has {MAX_MEMBERS} lanterns")
-        token, token_hash = new_token()
-        try:
-            member = repo.add_member(
-                group.group_id,
-                display_name=req.displayName.strip(),
-                house_index=free[0],
-                home_label=req.homeLabel.strip(),
-                home_lat=req.homeLat,
-                home_lng=req.homeLng,
-                contact_email=req.contactEmail,
-                token_hash=token_hash,
-            )
-        except HouseTaken:
-            continue
-        return response(
-            201,
-            {"groupId": group.group_id, "memberToken": token, "member": public_member(member)},
+    token, token_hash = new_token()
+    try:
+        member = repo.add_member(
+            group.group_id,
+            display_name=req.displayName.strip(),
+            home_label=req.homeLabel.strip(),
+            home_lat=req.homeLat,
+            home_lng=req.homeLng,
+            contact_email=req.contactEmail,
+            token_hash=token_hash,
         )
-    raise HttpError(409, "busy", "Too many people joining at once, try again")
+    except GroupFull as err:
+        raise HttpError(409, "party_full", f"This party already has {MAX_HOUSES} lanterns") from err
+    return response(
+        201,
+        {"groupId": group.group_id, "memberToken": token, "member": public_member(member)},
+    )

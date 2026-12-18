@@ -1,10 +1,15 @@
-"""Run the API on your machine, no AWS account needed.
+"""Fast local dev runner: the real Lambda handlers behind a tiny HTTP server.
 
-    python local_api.py            # http://localhost:3001, in-memory DynamoDB (moto)
-    python local_api.py --port 4000
+Each route builds an API Gateway (HTTP API, payload v2) event and calls the same
+handler function that runs in Lambda, so no handler code is duplicated. Starts in about
+a second, no Docker build step.
 
-Data lives in memory and is gone when you stop the server. To keep it, run DynamoDB
-Local and set DYNAMODB_ENDPOINT=http://localhost:8000; the tables are created if missing.
+    python local_server.py                 # port 3000, DynamoDB on LocalStack
+    python local_server.py --memory        # port 3000, in-memory DynamoDB (moto), no Docker
+    python local_server.py --port 4000
+
+DynamoDB endpoint: DYNAMODB_ENDPOINT, default http://localhost:4566 (LocalStack).
+Tables from template.yaml are created there if missing.
 """
 
 from __future__ import annotations
@@ -84,7 +89,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--port", type=int, default=3001)
+    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--memory", action="store_true", help="in-memory DynamoDB (moto) instead of LocalStack")
     args = parser.parse_args()
 
     os.environ.setdefault("AWS_REGION", "ap-south-1")
@@ -97,23 +103,34 @@ def main() -> None:
 
     from local_tables import create_tables_from_template
 
-    if os.environ.get("DYNAMODB_ENDPOINT"):
-        store = os.environ["DYNAMODB_ENDPOINT"]
-        os.environ.setdefault("AWS_ACCESS_KEY_ID", "local")
-        os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "local")
-        client = boto3.client("dynamodb", endpoint_url=store)
-        create_tables_from_template(client, existing_ok=True)
-    else:
+    if args.memory:
         from moto import mock_aws
 
-        store = "in-memory (moto)"
+        os.environ.pop("DYNAMODB_ENDPOINT", None)
+        store = "in-memory (moto), data is lost on restart"
         os.environ["AWS_ACCESS_KEY_ID"] = "testing"
         os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
         mock_aws().start()
         create_tables_from_template(boto3.client("dynamodb"))
+    else:
+        from botocore.exceptions import EndpointConnectionError
+
+        store = os.environ.setdefault("DYNAMODB_ENDPOINT", "http://localhost:4566")
+        os.environ.setdefault("AWS_ACCESS_KEY_ID", "local")
+        os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "local")
+        client = boto3.client("dynamodb", endpoint_url=store)
+        try:
+            created = create_tables_from_template(client, existing_ok=True)
+        except EndpointConnectionError:
+            sys.exit(
+                f"Can't reach DynamoDB at {store}.\n"
+                "Start LocalStack (docker run -d -p 4566:4566 localstack/localstack) or run with --memory."
+            )
+        if created:
+            print(f"Created tables: {', '.join(created)}")
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Lit Home API on http://localhost:{args.port}  (DynamoDB: {store})", flush=True)
+    print(f"Lit Home API (fast runner) on http://localhost:{args.port}  DynamoDB: {store}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
