@@ -1,9 +1,10 @@
 import { motion, type MotionValue, type TargetAndTransition, type Transition } from "framer-motion";
 import { useSvgId } from "./useSvgId";
 
-export type LanternTone = "warm" | "cold";
+/** warm: amber · ember: deeper orange (late) · cold: blue (alert) · soft: muted amber (stopped) */
+export type LanternTone = "warm" | "ember" | "cold" | "soft";
 
-export interface FlameMotion {
+export interface PartMotion {
   animate: TargetAndTransition;
   transition?: Transition;
 }
@@ -14,7 +15,9 @@ interface LanternGlyphProps {
   tone?: LanternTone;
   /** 0 = unlit glass, 1 = fully lit. A MotionValue lets callers drive it frame by frame. */
   lit?: number | MotionValue<number>;
-  flame?: FlameMotion;
+  /** Overrides `lit` with a looping animation of the glass (e.g. a flicker). */
+  litMotion?: PartMotion;
+  flame?: PartMotion;
   /** Strength of the static bloom around the frame, 0..1. */
   bloom?: number;
 }
@@ -24,11 +27,21 @@ export const GLASS_CENTER_Y = 45 / 80;
 
 const STOPS: Record<LanternTone, [string, string, string]> = {
   warm: ["var(--color-window)", "var(--color-lantern-soft)", "var(--color-lantern)"],
+  ember: ["#ffe0bd", "#ff9d4d", "#e2581b"],
   cold: ["#eef3ff", "#b9cfff", "var(--color-cold)"],
+  soft: ["#fff0cc", "#f3d295", "#cf9d58"],
 };
 const FLAME: Record<LanternTone, [string, string]> = {
   warm: ["#fffdf2", "var(--color-lantern)"],
+  ember: ["#fff1dc", "var(--color-ember)"],
   cold: ["#ffffff", "#9ab9ff"],
+  soft: ["#fffaf0", "#eabf78"],
+};
+export const TONE_GLOW: Record<LanternTone, string> = {
+  warm: "var(--color-lantern)",
+  ember: "var(--color-ember)",
+  cold: "var(--color-cold)",
+  soft: "#eabf78",
 };
 const FRAME = "#262c48";
 const stopStyle = (c: string) => ({ stopColor: c, transition: "stop-color 0.8s ease" });
@@ -37,15 +50,16 @@ export default function LanternGlyph({
   size = 64,
   tone = "warm",
   lit = 1,
+  litMotion,
   flame,
   bloom = 1,
 }: LanternGlyphProps) {
   const id = useSvgId("lantern");
   const [inner, mid, outer] = STOPS[tone];
   const [flameTop, flameBottom] = FLAME[tone];
-  const glow = tone === "cold" ? "var(--color-cold)" : "var(--color-lantern)";
-  const litProps =
-    typeof lit === "number"
+  const litProps = litMotion
+    ? { initial: false as const, animate: litMotion.animate, transition: litMotion.transition }
+    : typeof lit === "number"
       ? { initial: false as const, animate: { opacity: lit }, transition: { duration: 0.8 } }
       : { style: { opacity: lit } };
 
@@ -57,7 +71,7 @@ export default function LanternGlyph({
       viewBox="0 0 64 80"
       className="overflow-visible"
       style={{
-        filter: `drop-shadow(0 0 ${size / 7}px color-mix(in srgb, ${glow} ${Math.round(bloom * 55)}%, transparent))`,
+        filter: `drop-shadow(0 0 ${size / 8}px color-mix(in srgb, ${TONE_GLOW[tone]} ${Math.round(bloom * 55)}%, transparent))`,
         transition: "filter 0.8s ease",
       }}
     >

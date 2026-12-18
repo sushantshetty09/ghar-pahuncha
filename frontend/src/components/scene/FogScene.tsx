@@ -1,34 +1,119 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { useReducedMotion } from "framer-motion";
 
 interface FogSceneProps {
   /** 0 = clear night, 1 = thick fog. */
   density?: number;
+  /** The scene itself (horizon, paths, lanterns). Foreground fog drifts in front of it. */
   children?: ReactNode;
+  /** Controls and text drawn above all fog, so actions stay crisp. */
+  hud?: ReactNode;
   className?: string;
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-export default function FogScene({ density = 0.5, children, className = "" }: FogSceneProps) {
+export default function FogScene({ density = 0.5, children, hud, className = "" }: FogSceneProps) {
   const d = clamp01(density);
   const reduce = useReducedMotion() ?? false;
+  // Foreground fog ramps up faster than linear: a light haze at 0.1, a real veil from ~0.6.
+  const front = d ** 1.3;
 
   return (
-    <div className={`relative isolate h-dvh w-full overflow-hidden bg-night-950 ${className}`}>
+    <div className={`relative isolate h-dvh w-full select-none overflow-hidden bg-night-950 ${className}`}>
+      {/* behind the scene */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="fog-sky absolute inset-0" />
-        <div className="fog-layer fog-layer--far" style={{ opacity: 0.25 + d * 0.6 }} />
-        <FogParticles density={d} reduce={reduce} />
-        <div className="fog-layer fog-layer--mid" style={{ opacity: 0.15 + d * 0.7 }} />
-        <div className="fog-layer fog-layer--near" style={{ opacity: 0.1 + d * 0.8 }} />
+        <NightSky />
+        <div className="fog-layer fog-layer--far" style={{ opacity: 0.12 + d * 0.75 }} />
+        <FogParticles density={d} reduce={reduce} config={BACK} />
+        <div className="fog-layer fog-layer--mid" style={{ opacity: 0.08 + d * 0.85 }} />
+        <div className="fog-layer fog-layer--near" style={{ opacity: 0.05 + d * 0.9 }} />
       </div>
-      <div className="relative z-10 h-full">{children}</div>
+
+      <div className="absolute inset-0 z-10">{children}</div>
+
+      {/* in front of the scene */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-20">
+        <div className="fog-veil" style={{ opacity: front }} />
+        <div className="fog-layer fog-layer--front" style={{ opacity: 0.06 + front * 0.94 }} />
+        <FogParticles density={d} reduce={reduce} config={FRONT} />
+      </div>
+
+      {hud && <div className="pointer-events-none absolute inset-0 z-30">{hud}</div>}
+    </div>
+  );
+}
+
+/* ---- sky ------------------------------------------------------------- */
+
+/** Small deterministic PRNG so the stars don't jump around between renders. */
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const STAR_COUNT = 40;
+
+function NightSky() {
+  const stars = useMemo(() => {
+    const rand = mulberry32(20261220);
+    return Array.from({ length: STAR_COUNT }, () => ({
+      left: rand() * 100,
+      top: rand() * 92,
+      size: rand() < 0.15 ? 2 : rand() < 0.5 ? 1.5 : 1,
+      opacity: 0.35 + rand() * 0.55,
+      duration: 2.5 + rand() * 4,
+      delay: -rand() * 6,
+    }));
+  }, []);
+
+  return (
+    <div className="night-sky">
+      {stars.map((s, i) => (
+        <span
+          key={i}
+          className="star"
+          style={
+            {
+              left: `${s.left}%`,
+              top: `${s.top}%`,
+              width: s.size,
+              height: s.size,
+              "--o": s.opacity,
+              "--d": `${s.duration}s`,
+              "--delay": `${s.delay}s`,
+            } as CSSProperties
+          }
+        />
+      ))}
+      <div className="moon-halo" />
+      <div className="moon" />
     </div>
   );
 }
 
 /* ---- canvas particles ------------------------------------------------ */
+
+interface ParticleConfig {
+  max: number;
+  min: number;
+  /** vertical band the particles live in, as fractions of the height */
+  band: [number, number];
+  /** radius range in css px */
+  radius: [number, number];
+  alpha: [number, number];
+  /** how strong the layer is at density 0 */
+  base: number;
+}
+
+const BACK: ParticleConfig = { max: 36, min: 6, band: [0, 1], radius: [40, 150], alpha: [0.05, 0.15], base: 0.2 };
+const FRONT: ParticleConfig = { max: 14, min: 1, band: [0.22, 0.72], radius: [80, 190], alpha: [0.08, 0.2], base: 0 };
 
 interface Particle {
   x: number;
@@ -40,8 +125,6 @@ interface Particle {
   phase: number;
 }
 
-const MAX_PARTICLES = 36;
-const MIN_PARTICLES = 6;
 /** Fog is soft anyway: draw at half resolution and let CSS upscale it. */
 const RENDER_SCALE = 0.5;
 
@@ -58,7 +141,9 @@ function makeSprite(): HTMLCanvasElement {
   return s;
 }
 
-function FogParticles({ density, reduce }: { density: number; reduce: boolean }) {
+const between = ([lo, hi]: [number, number]) => lo + Math.random() * (hi - lo);
+
+function FogParticles({ density, reduce, config }: { density: number; reduce: boolean; config: ParticleConfig }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const densityRef = useRef(density);
   const redrawRef = useRef<() => void>(() => {});
@@ -73,18 +158,20 @@ function FogParticles({ density, reduce }: { density: number; reduce: boolean })
     let w = 1;
     let h = 1;
     let raf = 0;
+    const bandTop = () => config.band[0] * h;
+    const bandBottom = () => config.band[1] * h;
 
     const seed = () => {
-      for (let i = 0; i < MAX_PARTICLES; i++) {
+      for (let i = 0; i < config.max; i++) {
         const dir = Math.random() < 0.8 ? 1 : -1;
         particles.push({
           x: Math.random() * w,
-          y: Math.random() * h,
-          r: (40 + Math.random() * 110) * RENDER_SCALE,
+          y: bandTop() + Math.random() * (bandBottom() - bandTop()),
+          r: between(config.radius) * RENDER_SCALE,
           // canvas px per ms (6-20 css px per second)
           vx: (dir * (6 + Math.random() * 14) * RENDER_SCALE) / 1000,
           vy: ((Math.random() - 0.5) * 3 * RENDER_SCALE) / 1000,
-          a: 0.05 + Math.random() * 0.1,
+          a: between(config.alpha),
           phase: Math.random() * Math.PI * 2,
         });
       }
@@ -92,8 +179,8 @@ function FogParticles({ density, reduce }: { density: number; reduce: boolean })
 
     const draw = (t: number) => {
       const dens = densityRef.current;
-      const count = Math.round(MIN_PARTICLES + dens * (MAX_PARTICLES - MIN_PARTICLES));
-      const strength = 0.35 + dens * 0.65;
+      const count = Math.round(config.min + dens * (config.max - config.min));
+      const strength = config.base + dens * (1 - config.base);
       ctx.clearRect(0, 0, w, h);
       for (let i = 0; i < count; i++) {
         const p = particles[i];
@@ -106,14 +193,16 @@ function FogParticles({ density, reduce }: { density: number; reduce: boolean })
     };
 
     const step = (dt: number) => {
+      const top = bandTop();
+      const bottom = bandBottom();
       for (const p of particles) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         const rx = p.r * 1.4;
         if (p.x - rx > w) p.x = -rx;
         else if (p.x + rx < 0) p.x = w + rx;
-        if (p.y - p.r > h) p.y = -p.r;
-        else if (p.y + p.r < 0) p.y = h + p.r;
+        if (p.y > bottom) p.y = top;
+        else if (p.y < top) p.y = bottom;
       }
     };
 
@@ -150,7 +239,7 @@ function FogParticles({ density, reduce }: { density: number; reduce: boolean })
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [reduce]);
+  }, [reduce, config]);
 
   useEffect(() => {
     densityRef.current = density;

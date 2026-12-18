@@ -18,10 +18,21 @@
   /* late / alert */
   --color-cold: #7aa7ff;
   --color-alert: #ff6b6b;
+  --color-ember: #ff7a1f;
 
   /* fog */
   --color-fog: rgb(226 232 255 / 0.12);
   --color-fog-strong: rgb(226 232 255 / 0.28);
+}
+
+/* Where the horizon sits. The sky (stars, moon) ends here and the houses stand on it. */
+:root {
+  --horizon: 24vh;
+}
+@media (min-width: 768px) {
+  :root {
+    --horizon: 34vh;
+  }
 }
 
 @layer base {
@@ -41,7 +52,7 @@
 
 .fog-sky {
   background:
-    radial-gradient(60% 40% at 82% 4%, rgb(255 233 168 / 0.07), transparent 70%),
+    radial-gradient(45% 30% at 84% 9%, rgb(255 233 168 / 0.06), transparent 70%),
     linear-gradient(
       to bottom,
       var(--color-night-800) 0%,
@@ -93,6 +104,97 @@
     radial-gradient(30% 55% at 80% 60%, rgb(226 232 255 / 0.26), transparent 72%);
 }
 
+/* In front of the lanterns. Strongest just below the horizon, so farther lanterns are
+   more veiled than near ones, and thin towards the bottom where the controls are. */
+.fog-veil {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(var(--horizon) - 4vh);
+  height: 64vh;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgb(214 222 245 / 0.62) 9%,
+    rgb(214 222 245 / 0.5) 28%,
+    rgb(214 222 245 / 0.26) 52%,
+    rgb(214 222 245 / 0.08) 76%,
+    transparent 100%
+  );
+  transition: opacity 0.6s ease;
+}
+
+.fog-layer--front {
+  top: calc(var(--horizon) - 6vh);
+  height: 52vh;
+  --fog-speed: 52s;
+  background:
+    radial-gradient(16% 26% at 8% 30%, rgb(226 232 255 / 0.5), transparent 70%),
+    radial-gradient(20% 22% at 27% 55%, rgb(226 232 255 / 0.38), transparent 70%),
+    radial-gradient(14% 28% at 44% 25%, rgb(226 232 255 / 0.48), transparent 70%),
+    radial-gradient(22% 24% at 63% 62%, rgb(226 232 255 / 0.36), transparent 70%),
+    radial-gradient(15% 26% at 80% 35%, rgb(226 232 255 / 0.48), transparent 70%),
+    radial-gradient(18% 22% at 95% 60%, rgb(226 232 255 / 0.38), transparent 70%);
+}
+
+/* ---- Night sky ---------------------------------------------------- */
+
+.night-sky {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: calc(var(--horizon) - 2vh);
+  pointer-events: none;
+}
+
+.star {
+  position: absolute;
+  border-radius: 9999px;
+  background: #f4f1ff;
+  opacity: var(--o);
+  animation: twinkle var(--d) ease-in-out var(--delay) infinite alternate;
+}
+
+@keyframes twinkle {
+  to {
+    opacity: calc(var(--o) * 0.25);
+  }
+}
+
+.moon {
+  position: absolute;
+  top: 7vh;
+  right: 12%;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  box-shadow: inset -9px 4px 0 0 var(--color-window);
+  transform: rotate(-18deg);
+}
+.moon-halo {
+  position: absolute;
+  top: calc(7vh + 18px);
+  right: calc(12% + 18px);
+  width: 180px;
+  height: 180px;
+  translate: 50% -50%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(255 233 168 / 0.16), rgb(255 233 168 / 0.05) 40%, transparent 70%);
+}
+@media (min-width: 768px) {
+  .moon {
+    width: 48px;
+    height: 48px;
+    box-shadow: inset -12px 5px 0 0 var(--color-window);
+  }
+  .moon-halo {
+    top: calc(7vh + 24px);
+    right: calc(12% + 24px);
+    width: 260px;
+    height: 260px;
+  }
+}
+
 @keyframes fog-drift {
   from {
     transform: translate3d(0, 0, 0);
@@ -103,7 +205,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fog-layer {
+  .fog-layer,
+  .star {
     animation: none;
   }
 }
