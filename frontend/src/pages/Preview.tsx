@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   FogScene,
   HoldToLight,
@@ -6,8 +6,8 @@ import {
   Journeys,
   type HouseSpec,
   type LanternStatus,
-  type Point,
   type Traveller,
+  useSceneLayout,
 } from "../components/scene";
 
 interface Friend {
@@ -17,12 +17,6 @@ interface Friend {
   progress: number;
   /** Which house on the horizon is theirs (0-5). */
   houseIndex: number;
-}
-
-interface Layout {
-  width: number;
-  startY: number;
-  anchors: Record<string, Point>;
 }
 
 const HOUSES = [
@@ -51,38 +45,11 @@ export default function Preview() {
   const [arrived, setArrived] = useState<ReadonlySet<string>>(INITIALLY_HOME);
   const [youLit, setYouLit] = useState(false);
   const [holdKey, setHoldKey] = useState(0);
-  const [layout, setLayout] = useState<Layout | null>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const horizonRef = useRef<HTMLDivElement>(null);
-  const controlsRef = useRef<HTMLDivElement>(null);
-
-  // Measure every window and the top of the controls, relative to the stage.
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    const horizon = horizonRef.current;
-    const controls = controlsRef.current;
-    if (!stage || !horizon || !controls) return;
-    const measure = () => {
-      const s = stage.getBoundingClientRect();
-      const anchors: Record<string, Point> = {};
-      stage.querySelectorAll<HTMLElement>("[data-house-anchor]").forEach((el) => {
-        const r = el.getBoundingClientRect();
-        anchors[el.dataset.houseAnchor!] = { x: r.left - s.left, y: r.top - s.top };
-      });
-      const startY = controls.getBoundingClientRect().top - s.top - 8;
-      setLayout({ width: s.width, startY, anchors });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    [stage, horizon, controls].forEach((el) => ro.observe(el));
-    document.fonts?.ready.then(measure);
-    return () => ro.disconnect();
-  }, []);
-
   const houses: HouseSpec[] = HOUSES.map((h) => ({
     ...h,
     lit: h.id === "you" ? youLit : arrived.has(h.id),
   }));
+  const { stageRef, horizonRef, controlsRef, layout } = useSceneLayout(HOUSES.map((h) => h.id).join("|"));
 
   const travellers: Traveller[] = layout
     ? friends.flatMap((f) => {

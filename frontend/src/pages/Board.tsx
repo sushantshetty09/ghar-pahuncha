@@ -1,0 +1,384 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  FogScene,
+  HoldToLight,
+  HouseRow,
+  Journeys,
+  useSceneLayout,
+  type HouseSpec,
+  type LanternStatus,
+  type Traveller,
+} from "../components/scene";
+import FogMessage from "../components/ui/FogMessage";
+import { GlowButton, GlowLink } from "../components/ui/GlowButton";
+import { ApiError, getGroup, leave, reply, type GroupState, type TripInfo } from "../lib/api";
+import { loadSession } from "../lib/session";
+import { formatClock, tripProgress } from "../lib/time";
+
+const POLL_MS = 10_000;
+const HOUSE_SLOTS = 6;
+
+/** Polls the group every 10s (and right away when the tab comes back). */
+function useGroup(groupId: string) {
+  const [state, setState] = useState<GroupState | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const refresh = useCallback(async () => {
+    clearTimeout(timer.current);
+    try {
+      const s = await getGroup(groupId);
+      setState(s);
+      setClockOffset(Date.parse(s.serverTime) - Date.now());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError("network", 0, "network", String(err)));
+    } finally {
+      timer.current = setTimeout(refresh, POLL_MS);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    refresh();
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh]);
+
+  return { state, error, clockOffset, refresh };
+}
+
+/** Server-aligned "now", ticking every few seconds so progress and ETAs move between polls. */
+function useNow(offset: number, everyMs = 5000) {
+  const [now, setNow] = useState(() => Date.now() + offset);
+  useEffect(() => {
+    setNow(Date.now() + offset);
+    const id = setInterval(() => setNow(Date.now() + offset), everyMs);
+    return () => clearInterval(id);
+  }, [offset, everyMs]);
+  return now;
+}
+
+export default function Board() {
+  const { groupId = "" } = useParams();
+  const { state, error, clockOffset, refresh } = useGroup(groupId);
+  const now = useNow(clockOffset);
+  const session = loadSession();
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(new Set());
+
+  const members = useMemo(() => state?.members ?? [], [state]);
+  const trips = useMemo(() => new Map((state?.trips ?? []).map((t) => [t.memberId, t])), [state]);
+  const me = session?.groupId === groupId ? members.find((m) => m.memberId === session.memberId) : undefined;
+  const myTrip = me ? trips.get(me.memberId) : undefined;
+  const statusOf = (memberId: string): LanternStatus => trips.get(memberId)?.status ?? "idle";
+  const allHome = members.length > 0 && members.every((m) => statusOf(m.memberId) === "home");
+
+  // Forget an arrival when that member sets off again.
+  useEffect(() => {
+    setArrived((a) => {
+      const next = new Set([...a].filter((id) => trips.get(id)?.status === "home"));
+      return next.size === a.size ? a : next;
+    });
+  }, [trips]);
+
+  const houses: HouseSpec[] = Array.from({ length: HOUSE_SLOTS }, (_, i) => {
+    const m = members.find((x) => x.houseIndex === i);
+    if (!m) return { id: `empty-${i}`, lit: allHome };
+    return {
+      id: m.memberId,
+      label: m.memberId === me?.memberId ? "You" : m.displayName,
+      lit: statusOf(m.memberId) === "home" && arrived.has(m.memberId),
+    };
+  });
+  const houseKey = houses.map((h) => h.id).join("|");
+  const { stageRef, horizonRef, controlsRef, layout } = useSceneLayout(houseKey);
+
+  const travellers: Traveller[] = layout
+    ? members.flatMap((m, rank) => {
+        const home = layout.anchors[m.memberId];
+        if (!home) return [];
+        const trip = trips.get(m.memberId);
+        return [
+          {
+            id: m.memberId,
+            name: m.memberId === me?.memberId ? `${m.displayName} (you)` : m.displayName,
+            status: trip?.status ?? "idle",
+            // still at the party: resting on the start line, staggered in two rows so names don't collide
+            progress: trip ? tripProgress(trip, now) : (rank % 2) * 0.09,
+            home,
+          },
+        ];
+      })
+    : [];
+
+  const markArrived = useCallback((id: string) => setArrived((a) => (a.has(id) ? a : new Set(a).add(id))), []);
+  const sizeScale = layout ? Math.min(1.3, Math.max(1, layout.width / 480)) : 1;
+  const fatal = error?.kind === "http" && error.status === 404;
+
+  const hud = (
+    <>
+      <header className="absolute top-0 left-0 max-w-[62%] px-6 pt-[max(env(safe-area-inset-top),1.25rem)] md:px-10 md:pt-8">
+        <p className="text-[11px] tracking-[0.2em] text-slate-300/60 uppercase">Lit Home</p>
+        <h1 className="mt-0.5 line-clamp-2 font-hand text-3xl leading-[0.95] text-lantern-soft md:text-5xl">
+          {state?.group.name ?? " "}
+        </h1>
+      </header>
+
+      {state && <CodeChip code={state.group.joinCode} />}
+
+      {/* status messages float in the field, below the horizon */}
+      <div className="absolute inset-x-0 flex justify-center px-6" style={{ top: "calc(var(--horizon) + 9vh)" }}>
+        {!state && !error && <FogMessage busy title="Lighting the lanterns…" />}
+        {!state && error && !fatal && (
+          <FogMessage busy tone="cold" title="The fog is too thick, retrying…">
+            We'll keep trying every few seconds.
+          </FogMessage>
+        )}
+        {fatal && (
+          <div className="pointer-events-auto">
+            <FogMessage tone="cold" title="This party drifted away in the fog.">
+              <p>The link may be wrong, or the party has ended.</p>
+              <GlowLink to="/" variant="quiet" className="mt-2">
+                Back to Lit Home
+              </GlowLink>
+            </FogMessage>
+          </div>
+        )}
+        {state && members.length === 0 && (
+          <FogMessage title="No lanterns on the street yet.">
+            Share the code <span className="font-semibold tracking-widest text-window">{state.group.joinCode}</span> to bring everyone in.
+          </FogMessage>
+        )}
+        <AnimatePresence>
+          {allHome && (
+            <motion.p
+              role="status"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.2, delay: 0.6 }}
+              className="font-hand text-5xl text-window [text-shadow:0_0_24px_rgb(255_181_71/0.7)] md:text-6xl"
+            >
+              Everyone's home 🏮
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {state && error && (
+        <p role="status" className="absolute inset-x-0 top-[calc(var(--horizon)+1rem)] text-center font-hand text-xl text-cold">
+          The fog is too thick, retrying…
+        </p>
+      )}
+
+      <footer className="absolute inset-x-0 bottom-0 bg-linear-to-t from-night-950 via-night-950/85 to-transparent pt-10 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
+        <div ref={controlsRef} className="pointer-events-auto mx-auto max-w-md px-6">
+          {state && (
+            <MyActions
+              groupId={groupId}
+              credentials={me && session ? { memberId: me.memberId, memberToken: session.memberToken } : null}
+              trip={myTrip}
+              allHome={allHome}
+              joinCode={state.group.joinCode}
+              onChange={refresh}
+            />
+          )}
+        </div>
+      </footer>
+    </>
+  );
+
+  return (
+    <FogScene density={allHome ? 0.3 : 0.55} hud={hud}>
+      <div ref={stageRef} className="absolute inset-0">
+        {/* the whole street glows when everyone is home */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 transition-opacity duration-[2500ms]"
+          style={{
+            top: "calc(var(--horizon) - 22vh)",
+            height: "36vh",
+            opacity: allHome ? 1 : 0,
+            background: "radial-gradient(60% 50% at 50% 62%, rgb(255 181 71 / 0.28), rgb(255 181 71 / 0.08) 55%, transparent 75%)",
+          }}
+        />
+        <div ref={horizonRef} className="absolute inset-x-0" style={{ bottom: "calc(100% - var(--horizon))" }}>
+          <HouseRow houses={houses} />
+        </div>
+        {layout && (
+          <Journeys
+            travellers={travellers}
+            width={layout.width}
+            startY={layout.startY}
+            sizeScale={sizeScale}
+            onArrive={markArrived}
+          />
+        )}
+      </div>
+    </FogScene>
+  );
+}
+
+function CodeChip({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // clipboard blocked: the code is still readable on the chip
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={`Join code ${code.split("").join(" ")}. Copy it.`}
+      className="pointer-events-auto absolute top-[max(env(safe-area-inset-top),1.25rem)] right-4 rounded-full border border-fog-strong bg-night-950/50 px-3 py-1.5 text-xs text-slate-200/85 outline-none transition hover:border-lantern-soft/70 focus-visible:ring-2 focus-visible:ring-lantern-soft md:top-8 md:right-10"
+    >
+      {copied ? (
+        "Copied!"
+      ) : (
+        <>
+          code <span className="ml-1 font-semibold tracking-[0.2em] text-window">{code}</span>
+        </>
+      )}
+    </button>
+  );
+}
+
+const STOP_CHOICES = [15, 30, 45];
+
+function MyActions({
+  groupId,
+  credentials,
+  trip,
+  allHome,
+  joinCode,
+  onChange,
+}: {
+  groupId: string;
+  credentials: { memberId: string; memberToken: string } | null;
+  trip: TripInfo | undefined;
+  allHome: boolean;
+  joinCode: string;
+  onChange: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [choosingStop, setChoosingStop] = useState(false);
+  const [holdKey, setHoldKey] = useState(0);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      setChoosingStop(false);
+      onChange();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.kind === "network"
+          ? "The fog swallowed that. Try again?"
+          : err instanceof Error
+            ? err.message
+            : "Something went wrong.",
+      );
+      setHoldKey((k) => k + 1); // let them hold again
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const errorLine = error && (
+    <p role="alert" className="mt-2 text-center text-sm text-alert">
+      {error}
+    </p>
+  );
+
+  if (!credentials) {
+    return (
+      <div className="flex flex-col items-center gap-3 pb-2 text-center">
+        <p className="text-sm text-slate-300/75">You're watching this party.</p>
+        <GlowLink to={`/join?code=${joinCode}`} variant="secondary">
+          Join with code
+        </GlowLink>
+      </div>
+    );
+  }
+
+  // Not left yet (a finished trip from earlier counts as home, below).
+  if (!trip) {
+    return (
+      <div className="flex flex-col items-center pb-1">
+        <HoldToLight
+          key={holdKey}
+          size={120}
+          label="Hold to leave"
+          litLabel="Leaving…"
+          onComplete={() => act(() => leave(groupId, credentials))}
+        />
+        <p className="mt-2 text-center text-xs text-slate-300/60">Hold your lantern when you head out. Your friends will see it set off.</p>
+        {errorLine}
+      </div>
+    );
+  }
+
+  if (trip.status === "home") {
+    return (
+      <div className="pb-4 text-center">
+        <p className="font-hand text-3xl text-window [text-shadow:0_0_18px_rgb(255_181_71/0.55)]">
+          {allHome ? "Sleep well." : "You're home."}
+        </p>
+        <p className="mt-1 text-sm text-slate-300/75">{allHome ? "Every lantern made it home tonight." : "Waiting for the others…"}</p>
+      </div>
+    );
+  }
+
+  const eta = formatClock(trip.expectedArrivalAt);
+  return (
+    <div className="pb-1">
+      <p className="text-center font-hand text-3xl text-lantern-soft">
+        {trip.status === "stopped" ? `Taking a break. Home by ~${eta}` : `Home by ~${eta}`}
+      </p>
+      {trip.status === "late" && <p className="text-center text-sm text-[#ffa25c]">Running a bit late. Tap below so no one worries.</p>}
+      {trip.status === "alert" && <p className="text-center text-sm text-alert">Your friends are checking on you. Let them know you're okay.</p>}
+      <div className="mt-4 flex flex-col gap-3">
+        <GlowButton disabled={busy} onClick={() => act(() => reply(groupId, credentials, "reached"))}>
+          I'm home
+        </GlowButton>
+        {!choosingStop ? (
+          <GlowButton variant="secondary" disabled={busy} onClick={() => setChoosingStop(true)}>
+            Stopped, all good
+          </GlowButton>
+        ) : (
+          <div role="group" aria-label="How much longer will you be?" className="flex items-center justify-center gap-2">
+            <span className="mr-1 font-hand text-xl text-slate-200/80">For</span>
+            {STOP_CHOICES.map((m) => (
+              <GlowButton
+                key={m}
+                variant="secondary"
+                disabled={busy}
+                className="!px-4 !py-2 !text-xl"
+                onClick={() => act(() => reply(groupId, credentials, "stopped_ok", m))}
+              >
+                {m} min
+              </GlowButton>
+            ))}
+            <GlowButton variant="quiet" onClick={() => setChoosingStop(false)} className="!text-base">
+              cancel
+            </GlowButton>
+          </div>
+        )}
+      </div>
+      {errorLine}
+    </div>
+  );
+}

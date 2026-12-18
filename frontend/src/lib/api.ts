@@ -1,0 +1,141 @@
+/** Typed client for the Lit Home API. */
+
+export type TripStatus = "travelling" | "late" | "alert" | "stopped" | "home";
+export type Reply = "reached" | "stopped_ok";
+
+export interface GroupInfo {
+  groupId: string;
+  name: string;
+  joinCode: string;
+  createdAt: string;
+  partyLabel?: string | null;
+}
+
+export interface MemberInfo {
+  memberId: string;
+  displayName: string;
+  /** Position of their house on the horizon, 0-5. */
+  houseIndex: number;
+  homeLabel: string;
+  joinedAt: string;
+}
+
+export interface TripInfo {
+  memberId: string;
+  status: TripStatus;
+  leftAt: string;
+  baseEtaMinutes: number;
+  fogFactor: number;
+  expectedArrivalAt: string;
+  escalationLevel: 0 | 1 | 2;
+  lastPingAt?: string | null;
+  lastReplyAt?: string | null;
+  lastReply?: Reply | null;
+  updatedAt: string;
+}
+
+export interface GroupState {
+  group: GroupInfo;
+  members: MemberInfo[];
+  trips: TripInfo[];
+  serverTime: string;
+}
+
+export interface JoinResult {
+  groupId: string;
+  memberToken: string;
+  member: MemberInfo;
+}
+
+export interface Credentials {
+  memberId: string;
+  memberToken: string;
+}
+
+export class ApiError extends Error {
+  /** "network": couldn't reach the server at all. "http": the server said no. */
+  readonly kind: "network" | "http";
+  readonly status: number;
+  readonly code: string;
+
+  constructor(kind: "network" | "http", status: number, code: string, message: string) {
+    super(message);
+    this.kind = kind;
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const BASE = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:3001" : "")).replace(/\/+$/, "");
+const TIMEOUT_MS = 12_000;
+
+async function request<T>(method: "GET" | "POST", path: string, body?: unknown, token?: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiError("network", 0, "network", "Couldn't reach the server");
+  } finally {
+    clearTimeout(timer);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError("http", res.status, data?.error?.code ?? "http_error", data?.error?.message ?? `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+/** POST /groups */
+export async function createGroup(input: {
+  name: string;
+  partyLabel?: string;
+  partyLat?: number;
+  partyLng?: number;
+}): Promise<GroupInfo> {
+  return (await request<{ group: GroupInfo }>("POST", "/groups", input)).group;
+}
+
+/** POST /groups/join */
+export function joinGroup(input: {
+  joinCode: string;
+  displayName: string;
+  homeLabel: string;
+  homeLat: number;
+  homeLng: number;
+}): Promise<JoinResult> {
+  return request<JoinResult>("POST", "/groups/join", input);
+}
+
+/** GET /groups/{groupId} */
+export function getGroup(groupId: string): Promise<GroupState> {
+  return request<GroupState>("GET", `/groups/${encodeURIComponent(groupId)}`);
+}
+
+/** POST /groups/{groupId}/leave */
+export async function leave(groupId: string, me: Credentials): Promise<TripInfo> {
+  return (
+    await request<{ trip: TripInfo }>("POST", `/groups/${encodeURIComponent(groupId)}/leave`, { memberId: me.memberId }, me.memberToken)
+  ).trip;
+}
+
+/** POST /groups/{groupId}/reply */
+export async function reply(groupId: string, me: Credentials, answer: Reply, minutes?: number): Promise<TripInfo> {
+  return (
+    await request<{ trip: TripInfo }>(
+      "POST",
+      `/groups/${encodeURIComponent(groupId)}/reply`,
+      { memberId: me.memberId, reply: answer, ...(minutes ? { minutes } : {}) },
+      me.memberToken,
+    )
+  ).trip;
+}

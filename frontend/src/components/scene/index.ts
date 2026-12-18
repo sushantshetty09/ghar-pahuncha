@@ -6,3 +6,4 @@ export { default as HouseRow, type HouseSpec } from "./HouseRow";
 export { default as HoldToLight } from "./HoldToLight";
 export { default as ChaiCup } from "./ChaiCup";
 export { default as Journeys, journeyPath, type Point, type Traveller } from "./Journeys";
+export { useSceneLayout, type SceneLayout } from "./useSceneLayout";

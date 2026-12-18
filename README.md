@@ -38,7 +38,13 @@ python -m venv .venv
 
 ### Frontend
 
-_TODO_
+```
+cd frontend
+npm install
+npm run dev          # http://localhost:5173, talks to the local API on :3001
+```
+
+Set `VITE_API_URL` (see `frontend/.env.example`) to point at a deployed API instead. `/preview` shows the scene components with fake data.
 
 ## Configuration
 

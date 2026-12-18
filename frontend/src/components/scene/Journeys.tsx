@@ -47,8 +47,8 @@ const NEAR = 1;
 const FAR = 0.42;
 /** How small a lantern gets as it slips into its window. */
 const HOME_SCALE = 0.16;
-/** How far towards each house the start points spread out from the centre. */
-const START_SPREAD = 0.5;
+/** Horizontal room per traveller along the start line. */
+const START_SLOT = 120;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -64,14 +64,18 @@ export function journeyPath(from: Point, to: Point, bend: number, maxAmp = 150):
 }
 
 export default function Journeys({ travellers, width, startY, sizeScale = 1, onArrive, onSelect }: JourneysProps) {
-  const cx = width / 2;
+  // Start points are spaced evenly along the start line, in the same left-to-right order
+  // as the houses, so no matter where the houses are, trails don't cross or bunch up.
+  const order = [...travellers].sort((p, q) => p.home.x - q.home.x).map((t) => t.id);
+  const span = Math.min(width * 0.84, order.length * START_SLOT);
+  const startX = (id: string) => width / 2 - span / 2 + (span * (order.indexOf(id) + 0.5)) / order.length;
   return (
     <div className="pointer-events-none absolute inset-0">
       {travellers.map((t, i) => (
         <Journey
           key={t.id}
           traveller={t}
-          from={{ x: cx + (t.home.x - cx) * START_SPREAD, y: startY }}
+          from={{ x: startX(t.id), y: startY }}
           bend={0.75 + ((i * 7) % 5) * 0.1}
           maxAmp={width * 0.09}
           sizeScale={sizeScale}

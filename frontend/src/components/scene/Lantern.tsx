@@ -15,7 +15,7 @@ interface LanternProps {
 }
 
 export const STATUS_TEXT: Record<LanternStatus, string> = {
-  idle: "not left yet",
+  idle: "still at the party",
   travelling: "on the way",
   late: "running late",
   alert: "hasn't checked in",
@@ -147,6 +147,7 @@ const NAME_COLOR: Partial<Record<LanternStatus, string>> = {
   stopped: "text-[#f3d295]",
 };
 const CAPTION_COLOR: Partial<Record<LanternStatus, string>> = {
+  idle: "text-slate-300/60",
   late: "text-[#ffa25c]",
   alert: "text-alert",
   stopped: "text-slate-300/70",
