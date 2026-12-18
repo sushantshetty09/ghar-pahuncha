@@ -24,6 +24,9 @@ Globals:
       Variables:
         MODEL_PROVIDER: !Ref ModelProvider
         MODEL_ID: !Ref ModelId
+        GROUPS_TABLE: !Ref GroupsTable
+        MEMBERS_TABLE: !Ref MembersTable
+        TRIPS_TABLE: !Ref TripsTable
 
 Resources:
   HttpApi:
@@ -41,7 +44,80 @@ Resources:
             Path: /health
             Method: GET
 
+  # Privacy: no table stores live GPS tracks. Only an approximate home area
+  # (rounded to 2 decimals) and trip timestamps.
+
+  GroupsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: groupId
+          AttributeType: S
+        - AttributeName: joinCode
+          AttributeType: S
+      KeySchema:
+        - AttributeName: groupId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ByJoinCode
+          KeySchema:
+            - AttributeName: joinCode
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  MembersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: groupId
+          AttributeType: S
+        - AttributeName: memberId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: groupId
+          KeyType: HASH
+        - AttributeName: memberId
+          KeyType: RANGE
+
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: groupId
+          AttributeType: S
+        - AttributeName: memberId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: expectedArrivalAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: groupId
+          KeyType: HASH
+        - AttributeName: memberId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        # Lets the scheduled checker query "travelling/late trips due before now".
+        - IndexName: ActiveByStatus
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: expectedArrivalAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
 Outputs:
   ApiUrl:
     Description: HTTP API base URL
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  GroupsTableName:
+    Value: !Ref GroupsTable
+  MembersTableName:
+    Value: !Ref MembersTable
+  TripsTableName:
+    Value: !Ref TripsTable

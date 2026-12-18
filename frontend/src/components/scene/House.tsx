@@ -13,6 +13,12 @@ const SHAPES: Shape[] = [
   { path: "M12 39 L30 24 L48 39 L44 39 L44 60 L16 60 L16 39 Z", win: [25, 44, 10, 9] },
 ];
 
+/** Centre of the window for a variant, in the 0..60 viewBox. */
+export function houseWindowCenter(variant: number): { x: number; y: number } {
+  const [x, y, w, h] = SHAPES[Math.abs(variant) % SHAPES.length].win;
+  return { x: x + w / 2, y: y + h / 2 };
+}
+
 interface HouseProps {
   lit: boolean;
   /** Picks one of the silhouette shapes. */

@@ -1,6 +1,5 @@
-import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition, type Transition } from "framer-motion";
+import { motion, useReducedMotion, type TargetAndTransition, type Transition } from "framer-motion";
 import ChaiCup from "./ChaiCup";
-import House from "./House";
 import LanternGlyph, { GLASS_CENTER_Y, type LanternTone } from "./LanternGlyph";
 
 export type LanternStatus = "idle" | "travelling" | "late" | "alert" | "stopped" | "home";
@@ -45,7 +44,7 @@ const loop = (duration: number, ease: Transition["ease"] = "easeInOut"): Transit
 });
 const settle: Transition = { duration: 0.8, ease: "easeOut" };
 
-const LOOKS: Record<Exclude<LanternStatus, "home">, Look> = {
+const LOOKS: Record<LanternStatus, Look> = {
   idle: {
     tone: "warm",
     lit: 0.18,
@@ -92,6 +91,15 @@ const LOOKS: Record<Exclude<LanternStatus, "home">, Look> = {
     aura: { animate: { opacity: 0.45, scale: 0.95 } },
     flame: { animate: { scaleY: 0.9, opacity: 0.9 } },
   },
+  // Steady and calm: the parent drifts it into its house on the horizon.
+  home: {
+    tone: "warm",
+    lit: 1,
+    auraColor: "var(--color-window)",
+    body: { animate: { y: 0 } },
+    aura: { animate: { opacity: 0.85, scale: 1 } },
+    flame: { animate: { scaleY: 1, opacity: 1 } },
+  },
 };
 
 /** Looping parts collapse to their first keyframe when reduced motion is on. */
@@ -119,30 +127,7 @@ export default function Lantern({ name, status, progress = 0, size = 56, classNa
   return (
     <div role="img" aria-label={label} className={`flex flex-col items-center ${className}`}>
       <div className="relative" style={{ width: size, height }}>
-        <AnimatePresence mode="wait" initial={false}>
-          {status === "home" ? (
-            <motion.div
-              key="home"
-              className="absolute inset-0 flex items-end justify-center"
-              initial={{ opacity: 0, scale: 0.85 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.9, ease: "easeOut" }}
-            >
-              <House lit size={size * 1.1} />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="lantern"
-              className="absolute inset-0"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, scale: 0.75, y: -10, transition: { duration: 0.7 } }}
-            >
-              <LanternBody status={status} size={size} height={height} reduce={reduce} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <LanternBody status={status} size={size} height={height} reduce={reduce} />
       </div>
 
       <span aria-hidden className={`mt-1 font-hand text-2xl leading-none ${status === "alert" ? "text-cold" : "text-lantern-soft"}`}>
@@ -171,7 +156,7 @@ function LanternBody({
   height,
   reduce,
 }: {
-  status: Exclude<LanternStatus, "home">;
+  status: LanternStatus;
   size: number;
   height: number;
   reduce: boolean;

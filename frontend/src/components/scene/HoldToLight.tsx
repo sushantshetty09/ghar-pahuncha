@@ -181,7 +181,7 @@ export default function HoldToLight({
         </AnimatePresence>
       </button>
 
-      <span aria-hidden className="mt-2 font-hand text-2xl leading-none text-lantern-soft">
+      <span aria-hidden className="mt-2 whitespace-nowrap font-hand text-2xl leading-none text-lantern-soft">
         {caption}
       </span>
 

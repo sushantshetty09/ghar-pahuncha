@@ -1,1 +1,3 @@
 strands-agents
+pydantic>=2.7,<3
+boto3
