@@ -139,8 +139,8 @@ scripts\demo-run.ps1      # drives the night: all leave, Asha home, Rohan stops 
 macOS/Linux: `scripts/demo-seed.sh`, `scripts/demo-run.sh`. Open each friend's link in its own browser
 profile or private window (each window keeps one signed-in friend). `demo-run --step` waits for Enter
 before each act; `--wait-for-holds` lets you hold-to-leave on camera first. Member tokens are saved to
-`backend/.demo-party.json` (gitignored). For a deployed demo stack:
-`sam deploy --parameter-overrides DemoFogOverride=dense DemoTimeScale=20`.
+`backend/.demo-party.json` (gitignored). For the deployed stack, switch modes with one command each
+(see [Deploy](#deploy)): `sam deploy --config-env demo` for recording, `sam deploy` to go back.
 
 ### Under the hood (for the demo video)
 
@@ -200,7 +200,7 @@ The build command on its own, also for deploying:
 cd backend
 sam validate --lint
 sam build --use-container
-sam deploy --guided                 # first time; afterwards: sam deploy
+sam deploy                          # settings in samconfig.toml (stack lit-home, ap-southeast-2)
 ```
 
 #### Tests
@@ -241,11 +241,31 @@ Without a key the rules decide on their own, with template messages.
 
 ## Deploy
 
-1. **Backend:** `cd backend && sam build --use-container && sam deploy --guided`. Parameters:
-   `ModelApiKey`, `AllowedOrigin` (your Amplify URL), `AppUrl` (party links in emails), `SnsEnabled`.
-2. **Frontend:** in the Amplify console, connect the repo. `amplify.yml` builds `frontend/`. Set
-   `VITE_API_URL` to the stack's `ApiUrl` output.
-3. Run `scripts/smoke-test.sh <ApiUrl>` against it.
+`backend/samconfig.toml` holds the stack settings (stack `lit-home`, region `ap-southeast-2`) and two
+environments. It has no secrets.
+
+1. **Backend, first deploy.** Pass the Gemini key once, as the NoEcho `ModelApiKey` parameter, from
+   `backend/.env` (it never goes into samconfig.toml or git):
+   ```
+   cd backend
+   sam build
+   sam deploy --parameter-overrides ModelProvider=gemini AgentTimeoutS=25 ModelApiKey=<key from .env>
+   ```
+   Later deploys keep the key: SAM reuses the previous value of any parameter it isn't given.
+2. **Normal or demo mode:**
+   ```
+   sam deploy                      # normal: real weather, real ride times
+   sam deploy --config-env demo    # demo: dense fog, trips x20 faster, "under the hood" panel on
+   ```
+   Set `AllowedOrigin` and `AppUrl` in both environments of samconfig.toml to the frontend URL.
+3. **Frontend:** in the Amplify console, connect the repo. `amplify.yml` builds `frontend/`. Set
+   `VITE_API_URL` to the stack's `ApiUrl` output, and add a rewrite of
+   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>` to
+   `/index.html` (200) so `/g/<groupId>` survives a refresh.
+4. Run `scripts/smoke-test.sh <ApiUrl>` against it.
+
+Dependencies are built once into a shared Lambda layer (`backend/layer/requirements.txt`); the functions
+hold only the app code.
 
 ## Known limits and next steps
 
