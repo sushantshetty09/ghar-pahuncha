@@ -93,6 +93,10 @@ Resources:
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      # Rate limit for the whole API (requests per second, with a short burst above it).
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 50
+        ThrottlingBurstLimit: 100
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
