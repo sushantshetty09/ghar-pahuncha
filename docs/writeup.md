@@ -24,8 +24,15 @@ uses GSIs and transactional conditional writes, so two friends joining at once n
 a reply always beats the checker. EventBridge Scheduler runs the checker every minute. SNS sends email, with
 per-member filter policies. Amplify hosts the React app.
 
-**Honest status.** Everything is tested locally (pytest with moto, plus browser runs). SNS email and the
-Amplify deploy are configured but not yet tried on a live account.
+**Honest status.** Runs locally with SAM CLI + LocalStack (scored equally per event rules). The SAM template is deploy-ready for Lambda, API Gateway, DynamoDB, EventBridge and SNS. Everything is tested locally (pytest
+with moto, LocalStack, plus browser runs). SNS email and the Amplify deploy are configured but not yet tried on
+a live account.
+
+**Live demo.** Coming soon: the hosted link goes here.
+
+**Under the hood.** For the video, `?hood=1` on a board opens a panel that reads the backend live (demo mode
+only): the checker's last run, each decision tagged AGENT (Strands + model id), RULES or SAFETY RULE, the
+DynamoDB tables with item counts, the fog source and every notification channel's result.
 
 **What's next.** Web Push for closed browsers, Cognito sign-in across devices, and real road times instead of
 a straight-line estimate.

@@ -3,7 +3,7 @@
 rules (common.escalation) -> agent (only for a candidate) -> enforce the safety floor -> write.
 Runs every minute on EventBridge, or in a loop in the fast local runner.
 
-Nudges and alerts are recorded as events on the trip for now; delivery (SNS) comes next.
+Nudges and alerts are recorded as events on the trip, then handed to the notifier.
 Every write is conditional on the trip being unchanged since it was read, so a member's
 "I'm home" or "Stopped, all good" always wins a race with the checker.
 """
@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any, Callable
 
 from agent.escalation_agent import AgentFailed, decide
+from common import hood
 from common.db import Repository, StatusConflict, get_repository
 from common.escalation import (
     Candidate,
@@ -107,7 +108,7 @@ def check_trip(
 
         candidate = evaluation.candidate
         if candidate is None:
-            return {"memberId": trip.member_id, "name": name, "action": "late", "path": "rules"}
+            return {"groupId": trip.group_id, "memberId": trip.member_id, "name": name, "action": "late", "path": "rules"}
 
         decision, path = _decide(repo, trip, candidate, name, now, ask_agent, decide_fn)
         kind = EVENT_KIND[decision.action]
@@ -135,7 +136,7 @@ def check_trip(
     except StatusConflict:
         # They replied (or another checker run got there first). Their word wins.
         log.info("trip %s/%s changed while checking; skipped", trip.group_id, trip.member_id)
-        return {"memberId": trip.member_id, "name": name, "action": "skipped", "path": "conflict"}
+        return {"groupId": trip.group_id, "memberId": trip.member_id, "name": name, "action": "skipped", "path": "conflict"}
 
     notified = _notify(repo, notifier, kind, member, trip, decision.message, now) if send and member else {}
     log.info(
@@ -150,6 +151,7 @@ def check_trip(
         decision.reason,
     )
     return {
+        "groupId": trip.group_id,
         "memberId": trip.member_id,
         "name": name,
         "candidate": candidate.action,
@@ -184,10 +186,14 @@ def run_checks(
     remaining_ms: Callable[[], int] | None = None,
     decide_fn=decide,
     notifier: Notifier | None = None,
+    source: str = hood.SOURCE_EVENTBRIDGE,
 ) -> list[dict]:
+    """``source`` says what started this run (shown on the demo's "under the hood" panel)."""
     now = now or datetime.now(UTC)
+    started = time.monotonic()
     results = []
-    for trip in repo.query_overdue_trips(now):
+    overdue = repo.query_overdue_trips(now)
+    for trip in overdue:
         ask_agent = remaining_ms is None or remaining_ms() > AGENT_BUDGET_MS
         try:
             result = check_trip(repo, trip, now, ask_agent=ask_agent, decide_fn=decide_fn, notifier=notifier)
@@ -196,6 +202,7 @@ def run_checks(
             continue
         if result:
             results.append(result)
+    hood.record_run(repo, now, results, source=source, checked=len(overdue), duration_ms=(time.monotonic() - started) * 1000)
     return results
 
 

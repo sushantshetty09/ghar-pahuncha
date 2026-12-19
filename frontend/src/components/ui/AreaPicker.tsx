@@ -59,7 +59,7 @@ export default function AreaPicker({ label, value, onChange, precision = 2, hint
             type="button"
             onClick={locate}
             disabled={geo === "locating"}
-            className="rounded-full border border-dashed border-lantern-soft/50 px-3 py-1.5 text-sm text-lantern-soft outline-none transition hover:border-lantern-soft focus-visible:ring-2 focus-visible:ring-lantern-soft"
+            className="min-h-11 rounded-full border border-dashed border-lantern-soft/50 px-3.5 py-1.5 text-sm text-lantern-soft outline-none transition hover:border-lantern-soft focus-visible:ring-2 focus-visible:ring-lantern-soft"
           >
             {geo === "locating" ? "Finding you…" : "Use my location"}
           </button>
@@ -72,7 +72,7 @@ export default function AreaPicker({ label, value, onChange, precision = 2, hint
               type="button"
               aria-pressed={selected}
               onClick={() => pick(a)}
-              className={`rounded-full border px-3 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-lantern-soft ${
+              className={`min-h-11 rounded-full border px-3.5 py-1.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-lantern-soft ${
                 selected
                   ? "border-lantern bg-lantern/20 text-window shadow-[0_0_12px_1px_rgb(255_181_71/0.35)]"
                   : "border-fog-strong text-slate-200/80 hover:border-lantern-soft/70"

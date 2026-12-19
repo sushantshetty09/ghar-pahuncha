@@ -24,7 +24,7 @@ export default function NightPage({ sky, children, density = 0.45, houses = DEFA
           <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pb-10">
             <div className="flex flex-col pt-[max(env(safe-area-inset-top),1.25rem)]" style={{ height: "calc(var(--horizon) - 4.5rem)" }}>
               {backLink && (
-                <Link to="/" className="w-fit font-hand text-lg text-slate-300/70 outline-none hover:text-lantern-soft focus-visible:text-lantern-soft">
+                <Link to="/" className="-my-2 inline-flex min-h-11 w-fit items-center font-hand text-lg text-slate-300/70 outline-none hover:text-lantern-soft focus-visible:text-lantern-soft">
                   ← Lit Home
                 </Link>
               )}

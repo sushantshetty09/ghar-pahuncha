@@ -3,7 +3,7 @@ import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } f
 import { GlowLink } from "../../components/ui/GlowButton";
 import { Stage } from "./shared";
 
-export const REPO_URL = "https://github.com/themaheshrm/ghar-pahuncha";
+export const REPO_URL = "https://github.com/themaheshrm/lit-home";
 
 /** Text block that starts just below the horizon, where the street is. */
 const BELOW_HORIZON = "pt-[calc(var(--horizon)+3.5rem)] md:pt-[calc(var(--horizon)+5rem)]";
@@ -36,8 +36,8 @@ export function Hero({ sectionRef, backTo }: { sectionRef: RefObject<HTMLElement
             No friend lost in the fog.
           </motion.p>
           <motion.p {...enter(0.8)} className="mx-auto mt-4 max-w-sm text-[15px] leading-relaxed text-slate-200/80 md:mx-0 md:max-w-md md:text-base">
-            Leaving a winter night party? Tap when you leave. If someone hasn't reached home in time, Lit Home checks
-            on them gently, before it worries anyone else.
+            Leaving a winter night party? Hold your lantern as you head out. If you're not home in time, Lit Home checks
+            on you gently first, and only then tells your friends.
           </motion.p>
           <motion.div {...enter(1.1)} className="mt-7 flex flex-col items-center gap-4 sm:flex-row sm:justify-center md:justify-start">
             <GlowLink to="/start" className="w-full max-w-xs sm:w-auto">

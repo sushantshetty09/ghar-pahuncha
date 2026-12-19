@@ -32,7 +32,7 @@ export default function Start() {
     } catch (err) {
       setError(
         err instanceof ApiError && err.kind === "network"
-          ? "The fog is too thick to reach the server. Try again in a moment."
+          ? "Can't reach Lit Home right now. Check your connection and try again."
           : err instanceof Error
             ? err.message
             : "Something went wrong.",
@@ -49,7 +49,7 @@ export default function Start() {
       sky={
         <div className="mt-3">
           <h1 className="font-hand text-5xl leading-none text-lantern-soft md:text-6xl">Start a party</h1>
-          <p className="mt-1 text-sm text-slate-300/70">You'll get a code to share with everyone.</p>
+          <p className="mt-1 text-sm text-slate-300/70">You'll get a 6-letter code. Friends join with it.</p>
         </div>
       }
     >
@@ -75,7 +75,7 @@ export default function Start() {
           precision={3}
           value={area}
           onChange={setArea}
-          hint="Used to estimate everyone's way home."
+          hint="We check tonight's fog here, and time everyone's ride home from it."
         />
         {error && (
           <p role="alert" className="text-sm text-alert">
@@ -83,7 +83,7 @@ export default function Start() {
           </p>
         )}
         <GlowButton type="submit" disabled={busy || !name.trim() || !area}>
-          {busy ? "Lighting it up…" : "Light the party"}
+          {busy ? "Lighting it up…" : "Create party & get code"}
         </GlowButton>
       </form>
     </NightPage>
@@ -125,7 +125,7 @@ function Created({ group }: { group: GroupInfo }) {
       }
     >
       <div className="flex flex-col items-center text-center">
-        <p className="mb-4 text-sm text-slate-300/70">Share this code with everyone at the party.</p>
+        <p className="mb-4 text-sm text-slate-300/70">Everyone at the party joins with this code. You too.</p>
         <p className="font-hand text-xl text-lantern-soft/80">Join code</p>
         <p
           aria-label={`Join code ${group.joinCode.split("").join(" ")}`}
@@ -147,7 +147,7 @@ function Created({ group }: { group: GroupInfo }) {
           {copied ? "Code copied" : ""}
         </span>
         <GlowButton className="mt-10 w-full" onClick={() => navigate(`/join?code=${group.joinCode}`)}>
-          Join as the first lantern
+          Join your party
         </GlowButton>
       </div>
     </NightPage>

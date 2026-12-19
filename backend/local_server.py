@@ -29,7 +29,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -41,6 +41,7 @@ ROUTES = [
     ("GET", r"/groups/(?P<groupId>[^/]+)", "get_group"),
     ("POST", r"/groups/(?P<groupId>[^/]+)/leave", "leave"),
     ("POST", r"/groups/(?P<groupId>[^/]+)/reply", "reply"),
+    ("GET", r"/debug/hood", "debug_hood"),
 ]
 CORS = {
     "Access-Control-Allow-Origin": "*",
@@ -71,7 +72,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(204, {}, "")
 
     def _dispatch(self, method: str) -> None:
-        path = urlsplit(self.path).path.rstrip("/") or "/"
+        url = urlsplit(self.path)
+        path = url.path.rstrip("/") or "/"
         fn, params = route(method, path)
         if fn is None:
             self._send(404, {"Content-Type": "application/json"}, json.dumps({"error": {"code": "not_found", "message": path}}))
@@ -81,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             "rawPath": path,
             "requestContext": {"http": {"method": method}},
             "pathParameters": params,
+            "queryStringParameters": dict(parse_qsl(url.query)) or None,
             "headers": {k.lower(): v for k, v in self.headers.items()},
             "body": self.rfile.read(length).decode() if length else None,
         }
@@ -139,13 +142,14 @@ def describe_agent() -> str:
 
 
 def checker_loop(interval: float) -> None:
+    source = f"local loop · every {interval:g}s (EventBridge Scheduler on AWS)"
     from common.db import get_repository
     from handlers.checker import run_checks
 
     while True:
         time.sleep(interval)
         try:
-            for d in run_checks(get_repository()):
+            for d in run_checks(get_repository(), source=source):
                 stamp = datetime.now().strftime("%H:%M:%S")
                 if d["action"] in ("late", "skipped"):
                     print(f"[checker {stamp}] {d['name']}: {d['action']}", flush=True)

@@ -53,7 +53,7 @@ def api(repo, monkeypatch):
 
     monkeypatch.setattr(http, "get_repository", lambda: repo)
 
-    def call(module: str, method="GET", path_params=None, body=None, token=None):
+    def call(module: str, method="GET", path_params=None, body=None, token=None, query=None):
         import importlib
 
         handler = importlib.import_module(f"handlers.{module}.app").handler
@@ -63,6 +63,7 @@ def api(repo, monkeypatch):
         event = {
             "requestContext": {"http": {"method": method}},
             "pathParameters": path_params or {},
+            "queryStringParameters": query,
             "headers": headers,
             "body": json.dumps(body) if body is not None else None,
         }

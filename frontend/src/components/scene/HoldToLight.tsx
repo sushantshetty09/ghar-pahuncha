@@ -204,14 +204,14 @@ export default function HoldToLight({
               type="button"
               aria-describedby={confirmDescribedBy}
               onClick={ignite}
-              className="rounded-full bg-lantern px-3 py-2 text-sm font-semibold text-night-950 outline-none focus-visible:ring-2 focus-visible:ring-window"
+              className="min-h-11 rounded-full bg-lantern px-3 py-2 text-sm font-semibold text-night-950 outline-none focus-visible:ring-2 focus-visible:ring-window"
             >
               Light it
             </button>
             <button
               type="button"
               onClick={cancelConfirm}
-              className="rounded-full px-3 py-1.5 text-sm text-slate-300/80 outline-none focus-visible:ring-2 focus-visible:ring-fog-strong"
+              className="min-h-11 rounded-full px-3 py-1.5 text-sm text-slate-300/80 outline-none focus-visible:ring-2 focus-visible:ring-fog-strong"
             >
               Not yet
             </button>

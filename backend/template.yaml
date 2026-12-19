@@ -186,6 +186,26 @@ Resources:
             Path: /groups/{groupId}/reply
             Method: POST
 
+  # DEMO ONLY: the "under the hood" panel. Answers 404 unless DemoFogOverride or DemoTimeScale is set.
+  DebugHoodFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/debug_hood/app.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GroupsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /debug/hood
+            Method: GET
+
   # Privacy: no table stores live GPS tracks. Only an approximate home area
   # (rounded to 2 decimals) and trip timestamps.
 
@@ -205,7 +225,8 @@ Resources:
             TableName: !Ref MembersTable
         - DynamoDBCrudPolicy:
             TableName: !Ref TripsTable
-        - DynamoDBReadPolicy:
+        # Crud, not read: in demo mode it records each run for the "under the hood" panel.
+        - DynamoDBCrudPolicy:
             TableName: !Ref GroupsTable
         - Statement:
             - Effect: Allow
