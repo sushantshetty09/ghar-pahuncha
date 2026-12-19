@@ -247,7 +247,8 @@ All in [docs/screenshots](docs/screenshots), at 390 px (phone) and 1440 px (desk
 
 | | Phone (390) | Desktop (1440) |
 |---|---|---|
-| Landing | [landing-390](docs/screenshots/landing-390.png) | [landing-1440](docs/screenshots/landing-1440.png) |
+| Home: opening shot | [landing-390](docs/screenshots/landing-390.png) | [landing-1440](docs/screenshots/landing-1440.png) |
+| Home: the whole scroll story, frame by frame | [home-story-390](docs/screenshots/home-story-390.jpg) | [home-story-1440](docs/screenshots/home-story-1440.jpg) |
 | Join | [join-390](docs/screenshots/join-390.png) | [join-1440](docs/screenshots/join-1440.png) |
 | Before leaving | [board-before-leaving-390](docs/screenshots/board-before-leaving-390.png) | [board-before-leaving-1440](docs/screenshots/board-before-leaving-1440.png) |
 | On the way, Rohan stopped | [board-travelling-390](docs/screenshots/board-travelling-390.png) | [board-travelling-1440](docs/screenshots/board-travelling-1440.png) |

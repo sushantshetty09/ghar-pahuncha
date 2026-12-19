@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useReducedMotion } from "framer-motion";
+import { isMotionValue, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 
 interface FogSceneProps {
-  /** 0 = clear night, 1 = thick fog. */
-  density?: number;
+  /** 0 = clear night, 1 = thick fog. A MotionValue (e.g. driven by scroll) updates the fog without re-rendering. */
+  density?: number | MotionValue<number>;
   /** How long a density change takes to settle, in ms. */
   transitionMs?: number;
   /** The scene itself (horizon, paths, lanterns). Foreground fog drifts in front of it. */
@@ -17,10 +17,19 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 export default function FogScene({ density = 0.5, transitionMs = 2500, children, hud, className = "" }: FogSceneProps) {
   const reduce = useReducedMotion() ?? false;
+  const driven = isMotionValue(density) ? density : null;
   // Fog rolls in and lifts gradually instead of snapping when the weather changes.
-  const d = useEased(clamp01(density), reduce ? 0 : transitionMs);
+  const eased = useEased(driven ? 0 : clamp01(density as number), reduce ? 0 : transitionMs);
+  const own = useMotionValue(eased);
+  useEffect(() => own.set(eased), [own, eased]);
+  const d = driven ?? own;
+  const dc = useTransform(d, clamp01);
   // Foreground fog ramps up faster than linear: a light haze at 0.1, a real veil from ~0.6.
-  const front = d ** 1.3;
+  const front = useTransform(dc, (v) => v ** 1.3);
+  const far = useTransform(dc, (v) => 0.12 + v * 0.75);
+  const mid = useTransform(dc, (v) => 0.08 + v * 0.85);
+  const near = useTransform(dc, (v) => 0.05 + v * 0.9);
+  const frontLayer = useTransform(front, (v) => 0.06 + v * 0.94);
 
   return (
     <div className={`relative isolate h-dvh w-full select-none overflow-hidden bg-night-950 ${className}`}>
@@ -28,18 +37,18 @@ export default function FogScene({ density = 0.5, transitionMs = 2500, children,
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="fog-sky absolute inset-0" />
         <NightSky />
-        <div className="fog-layer fog-layer--far" style={{ opacity: 0.12 + d * 0.75 }} />
-        <FogParticles density={d} reduce={reduce} config={BACK} />
-        <div className="fog-layer fog-layer--mid" style={{ opacity: 0.08 + d * 0.85 }} />
-        <div className="fog-layer fog-layer--near" style={{ opacity: 0.05 + d * 0.9 }} />
+        <motion.div className="fog-layer fog-layer--far" style={{ opacity: far }} />
+        <FogParticles density={dc} reduce={reduce} config={BACK} />
+        <motion.div className="fog-layer fog-layer--mid" style={{ opacity: mid }} />
+        <motion.div className="fog-layer fog-layer--near" style={{ opacity: near }} />
       </div>
 
       <div className="absolute inset-0 z-10">{children}</div>
 
       {/* in front of the scene */}
       <div aria-hidden className="pointer-events-none absolute inset-0 z-20">
-        <div className="fog-veil" style={{ opacity: front }} />
-        <div className="fog-layer fog-layer--front" style={{ opacity: 0.06 + front * 0.94 }} />
+        <motion.div className="fog-veil" style={{ opacity: front }} />
+        <motion.div className="fog-layer fog-layer--front" style={{ opacity: frontLayer }} />
         <FogParticles density={d} reduce={reduce} config={FRONT} />
       </div>
 
@@ -172,9 +181,16 @@ function makeSprite(): HTMLCanvasElement {
 
 const between = ([lo, hi]: [number, number]) => lo + Math.random() * (hi - lo);
 
-function FogParticles({ density, reduce, config }: { density: number; reduce: boolean; config: ParticleConfig }) {
+function FogParticles({
+  density,
+  reduce,
+  config,
+}: {
+  density: MotionValue<number>;
+  reduce: boolean;
+  config: ParticleConfig;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const densityRef = useRef(density);
   const redrawRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -207,7 +223,7 @@ function FogParticles({ density, reduce, config }: { density: number; reduce: bo
     };
 
     const draw = (t: number) => {
-      const dens = densityRef.current;
+      const dens = density.get();
       const count = Math.round(config.min + dens * (config.max - config.min));
       const strength = config.base + dens * (1 - config.base);
       ctx.clearRect(0, 0, w, h);
@@ -268,12 +284,10 @@ function FogParticles({ density, reduce, config }: { density: number; reduce: bo
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [reduce, config]);
+  }, [reduce, config, density]);
 
-  useEffect(() => {
-    densityRef.current = density;
-    redrawRef.current();
-  }, [density]);
+  // With reduced motion there is no animation loop, so redraw when the density changes.
+  useEffect(() => density.on("change", () => redrawRef.current()), [density]);
 
   return <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />;
 }
