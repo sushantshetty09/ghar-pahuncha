@@ -57,7 +57,7 @@ Globals:
     Timeout: 10
     MemorySize: 256
     Architectures:
-      - arm64
+      - x86_64
     # Third-party packages live in one shared layer, so they are built and uploaded once, not per function.
     Layers:
       - !Ref DependenciesLayer
@@ -85,10 +85,10 @@ Resources:
       CompatibleRuntimes:
         - python3.12
       CompatibleArchitectures:
-        - arm64
+        - x86_64
     Metadata:
       BuildMethod: python3.12
-      BuildArchitecture: arm64
+      BuildArchitecture: x86_64
 
   HttpApi:
     Type: AWS::Serverless::HttpApi
