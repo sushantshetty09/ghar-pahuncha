@@ -1,3 +1,3 @@
-# Runtime dependencies live in src/requirements.txt, next to the Lambda code, because
-# `sam build` installs whatever requirements.txt sits in each function's CodeUri (src/).
--r src/requirements.txt
+# Runtime dependencies live in layer/requirements.txt: `sam build` installs them once into the
+# shared DependenciesLayer that every function uses (see template.yaml).
+-r layer/requirements.txt

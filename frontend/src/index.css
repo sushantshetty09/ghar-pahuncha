@@ -149,15 +149,22 @@
 
 .star {
   position: absolute;
+  opacity: var(--o);
+}
+/* The twinkle runs on a child with constant keyframes, so the compositor can run it
+   (keyframes that use var() fall back to the main thread, every frame, for every star). */
+.star::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: 9999px;
   background: #f4f1ff;
-  opacity: var(--o);
   animation: twinkle var(--d) ease-in-out var(--delay) infinite alternate;
 }
 
 @keyframes twinkle {
   to {
-    opacity: calc(var(--o) * 0.25);
+    opacity: 0.25;
   }
 }
 
@@ -206,7 +213,160 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fog-layer,
-  .star {
+  .star::after {
+    animation: none;
+  }
+}
+
+/* ---- Home page story ----------------------------------------------- */
+
+/* The house glows blend with "screen" elsewhere; behind a scrolling page that forces the
+   whole backdrop to re-blend every frame, and a plain glow looks the same on the night sky. */
+.story-backdrop svg circle {
+  mix-blend-mode: normal !important;
+}
+
+/* A soft pool of night behind text, so it reads over thick fog. Not a card: no edge. */
+.story-scrim {
+  position: relative;
+}
+.story-scrim::before {
+  content: "";
+  position: absolute;
+  inset: -18% -14%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgb(11 16 32 / 0.8), rgb(11 16 32 / 0.55) 55%, transparent);
+}
+
+.scroll-hint {
+  animation: scroll-hint 2.2s ease-in-out infinite;
+  transform-origin: top;
+}
+@keyframes scroll-hint {
+  0% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  40% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1) translateY(10px);
+    opacity: 0;
+  }
+}
+
+/* The local fog bank in the "Fog-aware ETA" step. */
+.eta-fog {
+  pointer-events: none;
+  background:
+    radial-gradient(45% 22% at 30% 30%, rgb(214 222 245 / 0.75), transparent 70%),
+    radial-gradient(50% 20% at 70% 52%, rgb(214 222 245 / 0.7), transparent 70%),
+    radial-gradient(45% 22% at 40% 75%, rgb(214 222 245 / 0.55), transparent 70%),
+    linear-gradient(to bottom, rgb(214 222 245 / 0.35), rgb(214 222 245 / 0.15));
+  mask-image: radial-gradient(closest-side, black 55%, transparent);
+}
+
+/* Built on AWS: a glowing strip. Vertical on phones, horizontal from md. */
+.aws-strip {
+  --dot: 16px;
+}
+.aws-line {
+  position: absolute;
+  left: calc(var(--dot) / 2 - 1px);
+  top: calc(var(--dot) / 2);
+  bottom: calc(var(--dot) / 2);
+  width: 2px;
+  background: var(--color-fog);
+}
+.aws-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--color-lantern-soft), var(--color-lantern));
+  box-shadow: 0 0 12px 1px rgb(255 181 71 / 0.55);
+  transform: scaleY(var(--lit, 0));
+  transform-origin: top;
+}
+.aws-dot {
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 9999px;
+  background: var(--color-lantern);
+  border: 2px solid var(--color-night-950);
+  /* each node lights as the strip's glow reaches it */
+  --on: clamp(0.25, calc(var(--lit, 0) * 5.5 - var(--col) + 1.5), 1);
+  opacity: var(--on);
+  box-shadow: 0 0 calc(var(--on) * 18px) calc(var(--on) * 3px) rgb(255 181 71 / 0.5);
+  position: relative;
+  z-index: 1;
+}
+.aws-dot--branch {
+  background: var(--color-night-950);
+  border: 1.5px dashed var(--color-lantern-soft);
+}
+.aws-node--branch {
+  margin-left: 1.75rem;
+}
+.aws-node--branch::before {
+  content: "";
+  position: absolute;
+  left: -1.4rem;
+  top: calc(var(--dot) / 2);
+  width: 1.2rem;
+  border-top: 1px dashed var(--color-fog-strong);
+}
+@media (min-width: 768px) {
+  .aws-node {
+    grid-column: var(--col);
+    grid-row: var(--row);
+  }
+  .aws-line {
+    position: relative;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: start;
+    left: auto;
+    top: auto;
+    bottom: auto;
+    width: auto;
+    height: 2px;
+    margin: calc(var(--dot) / 2 - 1px) 10% 0;
+  }
+  .aws-line::after {
+    background: linear-gradient(to right, var(--color-lantern-soft), var(--color-lantern));
+    transform: scaleX(var(--lit, 0));
+    transform-origin: left;
+  }
+  .aws-node--branch {
+    margin-left: 0;
+  }
+  .aws-node--branch::before {
+    left: 50%;
+    top: -2.25rem;
+    width: 0;
+    height: 2.1rem;
+    border-top: 0;
+    border-left: 1px dashed var(--color-fog-strong);
+  }
+}
+
+/* On slow machines (see useLowEffects): keep the drifting fog particles, drop the rest. */
+.story-lowfx .star::after,
+.story-lowfx .fog-layer,
+.story-lowfx .scroll-hint {
+  animation: none;
+}
+.story-lowfx .fog-layer--far,
+.story-lowfx .fog-layer--mid {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hint {
     animation: none;
   }
 }

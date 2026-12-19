@@ -41,13 +41,13 @@ export default function Join() {
       navigate(`/g/${res.groupId}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === "unknown_code") {
-        setError({ field: "code", message: "No party with that code. Check the letters?" });
+        setError({ field: "code", message: "No party with that code. Check it with whoever started the party." });
       } else if (err instanceof ApiError && err.code === "party_full") {
-        setError({ field: "form", message: "This party already has six lanterns on the street." });
+        setError({ field: "form", message: "This street is full: six lanterns already. Ask the host to start a second party for the rest." });
       } else if (err instanceof ApiError && err.code === "invalid_request" && email.trim()) {
         setError({ field: "form", message: "That email doesn't look right. Fix it, or leave it empty." });
       } else if (err instanceof ApiError && err.kind === "network") {
-        setError({ field: "form", message: "The fog is too thick to reach the server. Try again in a moment." });
+        setError({ field: "form", message: "Can't reach Lit Home right now. Check your connection and try again." });
       } else {
         setError({ field: "form", message: err instanceof Error ? err.message : "Something went wrong." });
       }
@@ -61,7 +61,7 @@ export default function Join() {
       sky={
         <div className="mt-3">
           <h1 className="font-hand text-5xl leading-none text-lantern-soft md:text-6xl">Join the party</h1>
-          <p className="mt-1 text-sm text-slate-300/70">Your lantern joins the street.</p>
+          <p className="mt-1 text-sm text-slate-300/70">Get the 6-letter code from the host.</p>
         </div>
       }
     >
@@ -92,7 +92,7 @@ export default function Join() {
           precision={2}
           value={area}
           onChange={setArea}
-          hint="Only your area, never your live location. It's how we guess your way home."
+          hint="Just the neighbourhood, never your live location. It sets your ride time."
         />
         <NoteInput
           label="Email (optional)"
@@ -103,7 +103,7 @@ export default function Join() {
           maxLength={254}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          hint="Only if you're running late, or a friend is. You'll confirm it once."
+          hint="Used only if you or a friend is late. You'll confirm it once by email."
         />
         {error?.field === "form" && (
           <p role="alert" className="text-sm text-alert">
@@ -111,7 +111,7 @@ export default function Join() {
           </p>
         )}
         <GlowButton type="submit" disabled={busy || !ready}>
-          {busy ? "Lighting your lantern…" : "Join"}
+          {busy ? "Lighting your lantern…" : "Join the party"}
         </GlowButton>
       </form>
     </NightPage>

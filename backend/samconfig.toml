@@ -1,0 +1,39 @@
+# SAM CLI settings for the live stack. No secrets here: the Gemini key (ModelApiKey, NoEcho) is passed
+# once on the first deploy from backend/.env, and every later `sam deploy` keeps its previous value,
+# because SAM uses UsePreviousValue for any parameter these overrides leave out.
+#
+#   sam build                          # container build (arm64 / Python 3.12)
+#   sam deploy                         # normal mode: real weather, real ride times
+#   sam deploy --config-env demo       # demo mode for recordings: dense fog, trips x20 faster
+version = 0.1
+
+[default.global.parameters]
+stack_name = "lit-home"
+region = "ap-southeast-2"
+
+[default.build.parameters]
+use_container = true
+cached = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+resolve_s3 = true
+s3_prefix = "lit-home"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"*\" AppUrl=\"\" DemoFogOverride=\"\" DemoTimeScale=\"\""
+
+[demo.global.parameters]
+stack_name = "lit-home"
+region = "ap-southeast-2"
+
+[demo.deploy.parameters]
+resolve_s3 = true
+s3_prefix = "lit-home"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+fail_on_empty_changeset = false
+parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"*\" AppUrl=\"\" DemoFogOverride=\"dense\" DemoTimeScale=\"20\""

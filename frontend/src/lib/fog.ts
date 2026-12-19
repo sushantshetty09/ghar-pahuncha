@@ -65,6 +65,14 @@ export function fogBadge(fog: FogInfo): string {
   return fog.visibilityM == null ? level : `${level} · ${formatVisibility(fog.visibilityM)}`;
 }
 
+/** "Demo · fog sim · ×20", for narrow screens (the full label goes to screen readers). */
+export function demoLabelShort(demo: DemoSettings | undefined): string {
+  const parts = ["Demo"];
+  if (demo?.fogOverride) parts.push("fog sim");
+  if (demo && demo.timeScale > 1) parts.push(`×${Number(demo.timeScale.toFixed(1))}`);
+  return parts.join(" · ");
+}
+
 /** "Demo mode · fog simulated · time ×20" */
 export function demoLabel(demo: DemoSettings | undefined): string {
   const parts = ["Demo mode"];

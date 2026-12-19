@@ -44,6 +44,11 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^[0-9]+(\\.[0-9]+)?$"
     Description: DEMO ONLY. Divides every trip duration (20 makes a 25-min ride take 75 s). Leave empty in production.
+  AgentTimeoutS:
+    Type: String
+    Default: "20"
+    AllowedPattern: "^$|^[0-9]+(\\.[0-9]+)?$"
+    Description: Seconds the escalation agent gets before the rules decide instead (3 to 50; the checker has 60 s)
 
 Globals:
   Function:
@@ -53,6 +58,9 @@ Globals:
     MemorySize: 256
     Architectures:
       - arm64
+    # Third-party packages live in one shared layer, so they are built and uploaded once, not per function.
+    Layers:
+      - !Ref DependenciesLayer
     Environment:
       Variables:
         MODEL_PROVIDER: !Ref ModelProvider
@@ -69,6 +77,19 @@ Globals:
         DEMO_TIME_SCALE: !Ref DemoTimeScale
 
 Resources:
+  DependenciesLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      Description: Lit Home Python dependencies (layer/requirements.txt)
+      ContentUri: layer/
+      CompatibleRuntimes:
+        - python3.12
+      CompatibleArchitectures:
+        - arm64
+    Metadata:
+      BuildMethod: python3.12
+      BuildArchitecture: arm64
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -186,6 +207,26 @@ Resources:
             Path: /groups/{groupId}/reply
             Method: POST
 
+  # DEMO ONLY: the "under the hood" panel. Answers 404 unless DemoFogOverride or DemoTimeScale is set.
+  DebugHoodFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/debug_hood/app.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GroupsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref MembersTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TripsTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /debug/hood
+            Method: GET
+
   # Privacy: no table stores live GPS tracks. Only an approximate home area
   # (rounded to 2 decimals) and trip timestamps.
 
@@ -200,12 +241,14 @@ Resources:
       Environment:
         Variables:
           MODEL_API_KEY: !Ref ModelApiKey
+          AGENT_TIMEOUT_S: !Ref AgentTimeoutS
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref MembersTable
         - DynamoDBCrudPolicy:
             TableName: !Ref TripsTable
-        - DynamoDBReadPolicy:
+        # Crud, not read: in demo mode it records each run for the "under the hood" panel.
+        - DynamoDBCrudPolicy:
             TableName: !Ref GroupsTable
         - Statement:
             - Effect: Allow

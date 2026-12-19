@@ -2,10 +2,17 @@
 
 **No friend lost in the fog.**
 
-Friends leaving a winter night party tap **Leaving** and get a fog-adjusted ETA. If someone doesn't make it
-home in time, Lit Home checks in with them gently, and only tells the group if they don't answer.
+Friends leaving a winter night party hold their lantern to leave and get a fog-adjusted ETA. If someone doesn't
+make it home in time, Lit Home checks in with them gently, and only tells the group if they don't answer.
 
 ![Lit Home: four friends heading home through dense fog](docs/screenshots/board-alert-1440.png)
+
+## Live demo
+
+**Coming soon:** the hosted link goes here.
+
+Runs locally with SAM CLI + LocalStack (scored equally per event rules). The SAM template is deploy-ready for Lambda, API Gateway, DynamoDB, EventBridge and SNS.
+Judges can run the whole night on their own machine in a few minutes: see [Demo mode](#demo-mode).
 
 ## The problem
 
@@ -57,7 +64,7 @@ worse than nothing. So the escalation is deliberately layered:
 | Service | What it does here | Why this service |
 |---|---|---|
 | **Strands Agents** | The escalation agent: tools, structured `wait / nudge / alert_group` output | A small, model-agnostic agent loop with typed structured output, so the decision is data the safety code can check |
-| **AWS Lambda** | One function per API route, plus the checker | A party app is idle 23 hours a day; pay per request, and each route stays small |
+| **AWS Lambda** | One function per API route, plus the checker (and a demo-only `GET /debug/hood` for the "under the hood" panel) | A party app is idle 23 hours a day; pay per request, and each route stays small |
 | **Amazon API Gateway** (HTTP API) | The REST API with CORS | The cheapest, lowest-latency way to put Lambda behind HTTPS |
 | **Amazon DynamoDB** | Groups, Members, Trips; GSI `ByJoinCode`, GSI `ActiveByStatus`; conditional writes and transactions | Single-digit-ms key lookups. Transactions make the house claim atomic (two friends joining at once never share a house), and conditional writes make sure a member's reply always beats the checker |
 | **Amazon EventBridge Scheduler** | Runs the checker every minute | Nobody has to keep a tab open for the safety checks to happen |
@@ -132,8 +139,19 @@ scripts\demo-run.ps1      # drives the night: all leave, Asha home, Rohan stops 
 macOS/Linux: `scripts/demo-seed.sh`, `scripts/demo-run.sh`. Open each friend's link in its own browser
 profile or private window (each window keeps one signed-in friend). `demo-run --step` waits for Enter
 before each act; `--wait-for-holds` lets you hold-to-leave on camera first. Member tokens are saved to
-`backend/.demo-party.json` (gitignored). For a deployed demo stack:
-`sam deploy --parameter-overrides DemoFogOverride=dense DemoTimeScale=20`.
+`backend/.demo-party.json` (gitignored). For the deployed stack, switch modes with one command each
+(see [Deploy](#deploy)): `sam deploy --config-env demo` for recording, `sam deploy` to go back.
+
+### Under the hood (for the demo video)
+
+Add `?hood=1` to a board URL (e.g. `/g/<groupId>?hood=1`) and a slim panel beside the street shows, live
+from the backend: the checker's last run and what started it (EventBridge Scheduler on AWS, the local loop
+here), the last decisions with who made them (**AGENT** via Strands and the model id, **RULES**, or
+**SAFETY RULE**) and the route each took, the DynamoDB tables being read with item counts, the fog source
+(Open-Meteo or the demo override), and what each notification channel answered (in-app, browser, SNS email).
+
+It reads `GET /debug/hood?groupId=...`, which **only answers in demo mode** (404 otherwise) and returns
+nothing secret: no tokens, emails, coordinates or keys. Without `?hood=1` the panel isn't rendered at all.
 
 ## Run locally
 
@@ -182,7 +200,7 @@ The build command on its own, also for deploying:
 cd backend
 sam validate --lint
 sam build --use-container
-sam deploy --guided                 # first time; afterwards: sam deploy
+sam deploy                          # settings in samconfig.toml (stack lit-home, ap-southeast-2)
 ```
 
 #### Tests
@@ -223,11 +241,31 @@ Without a key the rules decide on their own, with template messages.
 
 ## Deploy
 
-1. **Backend:** `cd backend && sam build --use-container && sam deploy --guided`. Parameters:
-   `ModelApiKey`, `AllowedOrigin` (your Amplify URL), `AppUrl` (party links in emails), `SnsEnabled`.
-2. **Frontend:** in the Amplify console, connect the repo. `amplify.yml` builds `frontend/`. Set
-   `VITE_API_URL` to the stack's `ApiUrl` output.
-3. Run `scripts/smoke-test.sh <ApiUrl>` against it.
+`backend/samconfig.toml` holds the stack settings (stack `lit-home`, region `ap-southeast-2`) and two
+environments. It has no secrets.
+
+1. **Backend, first deploy.** Pass the Gemini key once, as the NoEcho `ModelApiKey` parameter, from
+   `backend/.env` (it never goes into samconfig.toml or git):
+   ```
+   cd backend
+   sam build
+   sam deploy --parameter-overrides ModelProvider=gemini AgentTimeoutS=25 ModelApiKey=<key from .env>
+   ```
+   Later deploys keep the key: SAM reuses the previous value of any parameter it isn't given.
+2. **Normal or demo mode:**
+   ```
+   sam deploy                      # normal: real weather, real ride times
+   sam deploy --config-env demo    # demo: dense fog, trips x20 faster, "under the hood" panel on
+   ```
+   Set `AllowedOrigin` and `AppUrl` in both environments of samconfig.toml to the frontend URL.
+3. **Frontend:** in the Amplify console, connect the repo. `amplify.yml` builds `frontend/`. Set
+   `VITE_API_URL` to the stack's `ApiUrl` output, and add a rewrite of
+   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>` to
+   `/index.html` (200) so `/g/<groupId>` survives a refresh.
+4. Run `scripts/smoke-test.sh <ApiUrl>` against it.
+
+Dependencies are built once into a shared Lambda layer (`backend/layer/requirements.txt`); the functions
+hold only the app code.
 
 ## Known limits and next steps
 
@@ -238,8 +276,9 @@ Without a key the rules decide on their own, with template messages.
 - **Real route data.** The base ride time is straight-line distance times a road factor, at a fixed city speed. A routing API (e.g.
   Amazon Location Service) would give real road times, and traffic on top of fog.
 - SMS or WhatsApp alerts, since many people won't confirm an email at 1 a.m.
-- Not yet tried against a live AWS account end to end: SNS email delivery and the Amplify build are
-  configured but untested here; the API, checker and notifier are tested locally (moto) and over HTTP.
+- Runs locally with SAM CLI + LocalStack (scored equally per event rules). The SAM template is deploy-ready for Lambda, API Gateway, DynamoDB, EventBridge and SNS. SNS email delivery and the Amplify
+  build haven't been run on a live account yet; the API, checker and notifier are tested locally (moto,
+  LocalStack) and over HTTP.
 
 ## Screenshots
 
@@ -247,13 +286,15 @@ All in [docs/screenshots](docs/screenshots), at 390 px (phone) and 1440 px (desk
 
 | | Phone (390) | Desktop (1440) |
 |---|---|---|
-| Landing | [landing-390](docs/screenshots/landing-390.png) | [landing-1440](docs/screenshots/landing-1440.png) |
+| Home: opening shot | [landing-390](docs/screenshots/landing-390.png) | [landing-1440](docs/screenshots/landing-1440.png) |
+| Home: the whole scroll story, frame by frame | [home-story-390](docs/screenshots/home-story-390.jpg) | [home-story-1440](docs/screenshots/home-story-1440.jpg) |
 | Join | [join-390](docs/screenshots/join-390.png) | [join-1440](docs/screenshots/join-1440.png) |
 | Before leaving | [board-before-leaving-390](docs/screenshots/board-before-leaving-390.png) | [board-before-leaving-1440](docs/screenshots/board-before-leaving-1440.png) |
 | On the way, Rohan stopped | [board-travelling-390](docs/screenshots/board-travelling-390.png) | [board-travelling-1440](docs/screenshots/board-travelling-1440.png) |
 | Nudge | [board-nudge-390](docs/screenshots/board-nudge-390.png) (Kabir's phone) | [board-nudge-note-1440](docs/screenshots/board-nudge-note-1440.png) (the reason on his lantern) |
 | Group alert | [board-alert-390](docs/screenshots/board-alert-390.png), [board-alerted-me-390](docs/screenshots/board-alerted-me-390.png) (Meher's view) | [board-alert-1440](docs/screenshots/board-alert-1440.png) |
 | Everyone's home | [everyone-home-390](docs/screenshots/everyone-home-390.png) | [everyone-home-1440](docs/screenshots/everyone-home-1440.png) |
+| Under the hood (`?hood=1`) | [hood-390](docs/screenshots/hood-390.png) | [hood-1440](docs/screenshots/hood-1440.png) |
 
 <p>
   <img src="docs/screenshots/board-nudge-390.png" width="260" alt="Kabir's phone: Lit Home is checking in">

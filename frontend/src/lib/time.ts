@@ -1,9 +1,9 @@
 import type { TripInfo } from "./api";
 
-/** "11:42 pm" */
-export function formatClock(iso: string | number): string {
+/** "11:42 pm" (or "11:42:07 pm" with seconds) */
+export function formatClock(iso: string | number, seconds = false): string {
   return new Date(iso)
-    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hour12: true })
     .replace(/\s?(AM|PM)$/i, (m) => ` ${m.trim().toLowerCase()}`);
 }
 

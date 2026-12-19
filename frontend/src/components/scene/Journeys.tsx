@@ -134,7 +134,7 @@ function Journey({ traveller: t, from, bend, maxAmp, sizeScale, onArrive, onSele
   );
   const opacity = useTransform(sink, [0, 0.6, 1], [1, 0.9, 0]);
   // Notes stay readable near the horizon: undo most of the perspective shrink.
-  const noteScale = useTransform(scale, (s) => Math.max(0.8, 0.9 / Math.max(s, 0.01)));
+  const noteScale = useTransform(scale, (s) => Math.max(0.9, 0.95 / Math.max(s, 0.01)));
   const zIndex = useTransform(y, (v) => Math.round(v)); // nearer lanterns in front
 
   // Place the lantern on the path whenever progress changes.
@@ -246,8 +246,8 @@ function LanternNote({ note, scale }: { note: TravellerNote; scale: MotionValue<
       transition={{ duration: 0.8 }}
       style={{ scale, originY: 0 }}
       title={note.detail}
-      className={`mx-auto -mt-0.5 w-max max-w-[8.5rem] rounded-lg bg-night-950/55 px-1.5 py-0.5 text-center font-hand text-[14px] leading-[1.05] [text-shadow:0_1px_6px_rgb(11_16_32/0.95)] md:max-w-[12rem] md:text-base ${
-        alert ? "text-alert" : "text-slate-100/85"
+      className={`mx-auto -mt-0.5 w-max max-w-[9.5rem] rounded-lg bg-night-950/85 px-2 py-1 text-center font-hand text-[15px] leading-[1.05] shadow-[0_0_14px_rgb(11_16_32/0.9)] [text-shadow:0_1px_6px_rgb(11_16_32/0.95)] md:max-w-[12rem] md:text-base ${
+        alert ? "text-[#ff8f8f]" : "text-slate-50"
       }`}
     >
       {note.text}{" "}

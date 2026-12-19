@@ -118,6 +118,13 @@ def main() -> int:
         )
     else:
         check("  real time: ride is base x fog", abs(ride_min - trip["baseEtaMinutes"] * trip["fogFactor"]) < 0.05, trip)
+    demo_on = body.get("demo")
+    status, body, _ = api.call("GET", f"/debug/hood?groupId={gid}")
+    if demo_on:
+        names = [t["table"] for t in (body.get("tables") or [])] if status == 200 else []
+        check("GET /debug/hood answers in demo mode", status == 200 and len(names) == 3 and "fog" in body, body)
+    else:
+        check("GET /debug/hood is hidden outside demo mode", status == 404, body)
     status, body, _ = api.call("GET", "/groups/does-not-exist")
     check("  unknown party is a 404", status == 404, body)
 

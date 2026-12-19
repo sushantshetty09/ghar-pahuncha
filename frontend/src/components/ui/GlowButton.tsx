@@ -4,7 +4,7 @@ import { Link, type LinkProps } from "react-router";
 type Variant = "primary" | "secondary" | "quiet";
 
 const BASE =
-  "inline-flex items-center justify-center gap-2 rounded-full font-hand leading-none outline-none transition duration-300 select-none focus-visible:ring-2 focus-visible:ring-window focus-visible:ring-offset-2 focus-visible:ring-offset-night-950 disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-full font-hand leading-none outline-none transition duration-300 select-none focus-visible:ring-2 focus-visible:ring-window focus-visible:ring-offset-2 focus-visible:ring-offset-night-950 disabled:cursor-not-allowed disabled:opacity-45";
 const VARIANTS: Record<Variant, string> = {
   // a lit lantern: warm fill and glow
   primary:

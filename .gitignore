@@ -10,7 +10,7 @@ venv/
 
 # AWS SAM
 .aws-sam/
-samconfig.toml
+# samconfig.toml is committed: it holds no secrets (the model key is passed on the CLI once)
 
 # Node
 node_modules/

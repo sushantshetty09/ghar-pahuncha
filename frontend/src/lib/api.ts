@@ -190,3 +190,39 @@ export async function reply(groupId: string, me: Credentials, answer: Reply, min
     )
   ).trip;
 }
+
+/** What the backend is doing, for the demo's "under the hood" panel (GET /debug/hood, demo mode only). */
+export interface HoodState {
+  serverTime: string;
+  runtime: string;
+  store: string;
+  checker: {
+    at: string;
+    source: string;
+    runtime: string;
+    tripsChecked: number;
+    decisions: number;
+    durationMs: number;
+    agent: { framework: string; provider: string; modelId: string; ready: boolean };
+  } | null;
+  decisions: {
+    eventId: string;
+    at: string;
+    name: string;
+    kind: "wait" | "nudge" | "alert";
+    message: string;
+    decidedBy: DecidedBy | null;
+    /** Which route produced it, e.g. "agent" or "rules (timeout)". Null for runs before the panel. */
+    path: string | null;
+    /** What each channel answered, e.g. {"in-app": "on the board for 4", "email": "published for 2"}. */
+    notified: Record<string, string> | null;
+  }[];
+  tables: { table: string; reads: string; partyItems: number; totalItems: number }[];
+  fog: FogInfo;
+  demoSettings: DemoSettings;
+}
+
+/** GET /debug/hood?groupId=... (404 outside demo mode) */
+export function getHood(groupId: string): Promise<HoodState> {
+  return request<HoodState>("GET", `/debug/hood?groupId=${encodeURIComponent(groupId)}`);
+}

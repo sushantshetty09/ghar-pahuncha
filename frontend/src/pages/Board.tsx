@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   FogScene,
@@ -12,10 +12,12 @@ import {
   type Traveller,
 } from "../components/scene";
 import FogMessage from "../components/ui/FogMessage";
+import HelpButton from "../components/ui/HelpButton";
+import HoodPanel from "../components/ui/HoodPanel";
 import { GlowButton, GlowLink } from "../components/ui/GlowButton";
 import { ApiError, getGroup, leave, reply, type DemoSettings, type FogInfo, type GroupState, type TripInfo } from "../lib/api";
 import { DECIDED_BY_TAG, currentDecision, decisionNote, formatDuration, lastKnown, storyMinutes } from "../lib/decisions";
-import { DEFAULT_DENSITY, FOG_DENSITY, demoLabel, fogBadge, fogReason, formatVisibility } from "../lib/fog";
+import { DEFAULT_DENSITY, FOG_DENSITY, demoLabel, demoLabelShort, fogBadge, fogReason, formatVisibility } from "../lib/fog";
 import {
   askPermission,
   claimUnseen,
@@ -25,7 +27,7 @@ import {
   promptDismissed,
   showNotification,
 } from "../lib/notifications";
-import { loadSession, saveSession } from "../lib/session";
+import { clearSession, loadSession, saveSession } from "../lib/session";
 import { formatClock, tripProgress } from "../lib/time";
 
 const POLL_MS = 10_000;
@@ -115,7 +117,20 @@ export default function Board() {
 
   const members = useMemo(() => state?.members ?? [], [state]);
   const trips = useMemo(() => new Map((state?.trips ?? []).map((t) => [t.memberId, t])), [state]);
-  const me = session?.groupId === groupId ? members.find((m) => m.memberId === session.memberId) : undefined;
+  const mine = session?.groupId === groupId;
+  const me = mine ? members.find((m) => m.memberId === session.memberId) : undefined;
+  // A saved lantern that isn't on this street any more (e.g. the party's data was reset). Two polls
+  // in a row must agree, so a just-joined member missed by one eventually consistent read isn't "lost".
+  const missing = mine && !!state && !me;
+  const misses = useRef(0);
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (!state) return;
+    misses.current = missing ? misses.current + 1 : 0;
+    if (misses.current >= 2) setLost(true);
+  }, [state, missing]);
+  const [params] = useSearchParams();
+  const showHood = params.get("hood") === "1";
   const myTrip = me ? trips.get(me.memberId) : undefined;
   useNotifications(state, me?.memberId);
   const statusOf = (memberId: string): LanternStatus => trips.get(memberId)?.status ?? "idle";
@@ -171,6 +186,10 @@ export default function Board() {
   const markArrived = useCallback((id: string) => setArrived((a) => (a.has(id) ? a : new Set(a).add(id))), []);
   const sizeScale = layout ? Math.min(1.3, Math.max(1, layout.width / 480)) : 1;
   const fatal = error?.kind === "http" && error.status === 404;
+  // Forget a saved session that points at a party or lantern that no longer exists.
+  useEffect(() => {
+    if ((fatal || lost) && loadSession()?.groupId === groupId) clearSession();
+  }, [fatal, lost, groupId]);
   const timeScale = state?.demoSettings?.timeScale ?? 1;
   // Friends the group has been asked to check on (not me: I get my own message below).
   const alerts = members.flatMap((m) => {
@@ -183,7 +202,7 @@ export default function Board() {
 
   const hud = (
     <>
-      <header className="absolute top-0 left-0 max-w-[62%] px-6 pt-[max(env(safe-area-inset-top),1.25rem)] md:px-10 md:pt-8">
+      <header className="absolute top-0 left-0 max-w-[52%] px-6 md:max-w-[62%] pt-[max(env(safe-area-inset-top),1.25rem)] md:px-10 md:pt-8">
         <div className="flex items-center gap-2">
           {/* on phones the demo chip takes this row, so nothing wraps */}
           <p className={`text-[11px] tracking-[0.2em] whitespace-nowrap text-slate-300/60 uppercase ${state?.demo ? "hidden md:block" : ""}`}>
@@ -191,12 +210,15 @@ export default function Board() {
           </p>
           {state?.demo && <DemoChip settings={state.demoSettings} />}
         </div>
-        <h1 className="mt-0.5 line-clamp-2 font-hand text-3xl leading-[0.95] text-lantern-soft md:text-5xl">
+        <h1 className="mt-0.5 line-clamp-2 font-hand text-[1.65rem] leading-[0.95] text-lantern-soft md:text-5xl">
           {state?.group.name ?? " "}
         </h1>
       </header>
 
-      {state && <CodeChip code={state.group.joinCode} />}
+      <div className="pointer-events-auto absolute top-[max(env(safe-area-inset-top),1.25rem)] right-4 flex items-center gap-2 md:top-8 md:right-10">
+        {state && <CodeChip code={state.group.joinCode} />}
+        <HelpButton />
+      </div>
       {state && <FogBadge fog={state.fog} />}
 
       {/* status messages float in the field, below the horizon */}
@@ -204,7 +226,7 @@ export default function Board() {
         {!state && !error && <FogMessage busy title="Lighting the lanterns…" />}
         {!state && error && !fatal && (
           <FogMessage busy tone="cold" title="The fog is too thick, retrying…">
-            We'll keep trying every few seconds.
+            Lit Home's server isn't answering. We'll keep trying every few seconds.
           </FogMessage>
         )}
         {fatal && (
@@ -270,6 +292,7 @@ export default function Board() {
               baseEtaMinutes={me?.baseEtaMinutes}
               allHome={allHome}
               joinCode={state.group.joinCode}
+              lost={lost}
               onChange={refresh}
             />
           )}
@@ -278,8 +301,8 @@ export default function Board() {
     </>
   );
 
-  return (
-    <FogScene density={fogDensity} hud={hud}>
+  const scene = (
+    <FogScene density={fogDensity} hud={hud} className={showHood ? "md:min-w-0 md:flex-1" : ""}>
       <div ref={stageRef} className="absolute inset-0">
         {/* the whole street glows when everyone is home */}
         <div
@@ -306,6 +329,15 @@ export default function Board() {
         )}
       </div>
     </FogScene>
+  );
+
+  if (!showHood) return scene;
+  // ?hood=1: the panel sits beside the street (below it on phones), never over a lantern.
+  return (
+    <div className="flex min-h-dvh flex-col md:flex-row">
+      {scene}
+      <HoodPanel groupId={groupId} />
+    </div>
   );
 }
 
@@ -359,7 +391,12 @@ function DemoChip({ settings }: { settings: DemoSettings | undefined }) {
       aria-label={demoLabel(settings)}
       className="inline-block rounded-full border border-dashed border-lantern-soft/60 px-2 py-px text-[10px] whitespace-nowrap text-lantern-soft/90 md:px-2.5 md:text-[11px]"
     >
-      {demoLabel(settings)}
+      <span aria-hidden className="md:hidden">
+        {demoLabelShort(settings)}
+      </span>
+      <span aria-hidden className="hidden md:inline">
+        {demoLabel(settings)}
+      </span>
     </p>
   );
 }
@@ -380,7 +417,7 @@ function CodeChip({ code }: { code: string }) {
       type="button"
       onClick={copy}
       aria-label={`Join code ${code.split("").join(" ")}. Copy it.`}
-      className="pointer-events-auto absolute top-[max(env(safe-area-inset-top),1.25rem)] right-4 rounded-full border border-fog-strong bg-night-950/50 px-3 py-1.5 text-xs text-slate-200/85 outline-none transition hover:border-lantern-soft/70 focus-visible:ring-2 focus-visible:ring-lantern-soft md:top-8 md:right-10"
+      className="min-h-11 rounded-full border border-fog-strong bg-night-950/50 px-3 py-1.5 text-xs whitespace-nowrap text-slate-200/85 outline-none transition hover:border-lantern-soft/70 focus-visible:ring-2 focus-visible:ring-lantern-soft"
     >
       {copied ? (
         "Copied!"
@@ -403,6 +440,7 @@ function MyActions({
   baseEtaMinutes,
   allHome,
   joinCode,
+  lost,
   onChange,
 }: {
   groupId: string;
@@ -412,12 +450,14 @@ function MyActions({
   baseEtaMinutes: number | undefined;
   allHome: boolean;
   joinCode: string;
+  lost: boolean;
   onChange: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [choosingStop, setChoosingStop] = useState(false);
   const [holdKey, setHoldKey] = useState(0);
+  const [keyLost, setKeyLost] = useState(false);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -427,6 +467,13 @@ function MyActions({
       setChoosingStop(false);
       onChange();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // The saved key no longer opens this lantern: forget it, so they can join again.
+        clearSession();
+        setError("This browser's key to your lantern has expired. Join again with the code to get a new one.");
+        setKeyLost(true);
+        return;
+      }
       setError(
         err instanceof ApiError && err.kind === "network"
           ? "The fog swallowed that. Try again?"
@@ -446,10 +493,24 @@ function MyActions({
     </p>
   );
 
+  if (lost || keyLost) {
+    return (
+      <div className="flex flex-col items-center gap-3 pb-2 text-center">
+        <p className="font-hand text-2xl leading-tight text-cold">
+          {keyLost ? "Your lantern's key has expired." : "Your saved lantern isn't on this street any more."}
+        </p>
+        <p className="max-w-xs text-sm text-slate-300/75">Join again with the code to light a new one. Your friends will see it.</p>
+        <GlowLink to={`/join?code=${joinCode}`} variant="secondary">
+          Join again
+        </GlowLink>
+      </div>
+    );
+  }
+
   if (!credentials) {
     return (
       <div className="flex flex-col items-center gap-3 pb-2 text-center">
-        <p className="text-sm text-slate-300/75">You're watching this party.</p>
+        <p className="text-sm text-slate-300/75">You're watching. Join to get your own lantern.</p>
         <GlowLink to={`/join?code=${joinCode}`} variant="secondary">
           Join with code
         </GlowLink>
