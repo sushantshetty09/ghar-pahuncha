@@ -9,7 +9,7 @@ make it home in time, Lit Home checks in with them gently, and only tells the gr
 
 ## Live demo
 
-**https://main.d223tre9ml2x0r.amplifyapp.com**: live on AWS (Amplify Hosting, with the API on Lambda + API Gateway in ap-south-1, Mumbai).
+**https://ghar-pahuncha.d223tre9ml2x0r.amplifyapp.com**: live on AWS (Amplify Hosting, with the API on Lambda + API Gateway in ap-south-1, Mumbai).
 
 It also runs locally with SAM CLI + LocalStack.
 Judges can run the whole night on their own machine in a few minutes: see [Demo mode](#demo-mode).

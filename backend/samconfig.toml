@@ -24,7 +24,7 @@ s3_prefix = "lit-home"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false
-parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"https://main.d223tre9ml2x0r.amplifyapp.com\" AppUrl=\"https://main.d223tre9ml2x0r.amplifyapp.com\" DemoFogOverride=\"\" DemoTimeScale=\"\""
+parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"https://ghar-pahuncha.d223tre9ml2x0r.amplifyapp.com\" AppUrl=\"https://ghar-pahuncha.d223tre9ml2x0r.amplifyapp.com\" DemoFogOverride=\"\" DemoTimeScale=\"\""
 
 [demo.global.parameters]
 stack_name = "lit-home"
@@ -36,4 +36,4 @@ s3_prefix = "lit-home"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 fail_on_empty_changeset = false
-parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"https://main.d223tre9ml2x0r.amplifyapp.com\" AppUrl=\"https://main.d223tre9ml2x0r.amplifyapp.com\" DemoFogOverride=\"dense\" DemoTimeScale=\"20\""
+parameter_overrides = "ModelProvider=\"gemini\" AgentTimeoutS=\"25\" SnsEnabled=\"true\" AllowedOrigin=\"https://ghar-pahuncha.d223tre9ml2x0r.amplifyapp.com\" AppUrl=\"https://ghar-pahuncha.d223tre9ml2x0r.amplifyapp.com\" DemoFogOverride=\"dense\" DemoTimeScale=\"20\""
